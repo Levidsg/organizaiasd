@@ -8,9 +8,7 @@ import { Input } from "@/components/ui/input"
 import { Card, CardContent } from "@/components/ui/card"
 import { toast } from "sonner"
 
-import { usePhoneLogin } from "@/components/phone-login-provider"
 import { ProgramHistory } from "@/components/program-history"
-import { logHistory } from "@/lib/history-tracker"
 
 const fetcher = (url: string) => fetch(url).then((r) => r.json())
 
@@ -152,8 +150,6 @@ function SabadoTab() {
   const [dateValue, setDateValue] = useState("")
   const [savingField, setSavingField] = useState("")
   const [clearing, setClearing] = useState(false)
-  const { user } = usePhoneLogin()
-
   useEffect(() => {
     if (selectedProgram) {
       setLeaderValue(selectedProgram.leader || "")
@@ -194,10 +190,9 @@ function SabadoTab() {
       if (ok) {
         toast.success("Salvo!")
         const fTranslated = { time: "o horário", duration: "o tempo", activity: "a atividade", responsible: "o responsável" }[field] || field
-        if (targetItem && user) logHistory(selectedProgram.id, "sabado", user.name, "updated", `alterou ${fTranslated} de "${targetItem.activity}" para "${value || 'vazio'}"`)
       }
     },
-    [selectedProgram, saveProgram, user],
+    [selectedProgram, saveProgram],
   )
 
   async function handleAddRowBelow(itemId: string, section: string) {
@@ -239,7 +234,6 @@ function SabadoTab() {
     setSavingField("")
     if (ok) {
       toast.success("Dirigente salvo!")
-      if (user && selectedProgram) logHistory(selectedProgram.id, "sabado", user.name, "updated", `alterou o dirigente para "${leaderValue || 'vazio'}"`)
       setEditingLeader(false) 
     }
   }
@@ -250,23 +244,19 @@ function SabadoTab() {
     setSavingField("")
     if (ok) {
       toast.success("Data salva!")
-      if (user && selectedProgram) logHistory(selectedProgram.id, "sabado", user.name, "updated", `alterou a data para "${dateValue}"`)
       setEditingDate(false) 
     }
   }
 
   async function handleClearAll() {
     if (!selectedProgram) return
-    if (!window.confirm("Limpar campos de responsáveis, dirigentes e data? (horário, tempo e atividade NÃO serão afetados)")) return
+    if (!window.confirm("Limpar todos os campos de responsáveis?")) return
     setClearing(true)
     const clearedItems = selectedProgram.program_items.map((item) => ({ ...item, responsible: "" }))
-    const ok = await saveProgram({ items: clearedItems, leader: "", program_date: "" })
+    const ok = await saveProgram({ items: clearedItems })
     setClearing(false)
     if (ok) {
-      setLeaderValue("")
-      setDateValue("")
-      toast.success("Campos limpos!")
-      if (user) logHistory(selectedProgram.id, "sabado", user.name, "cleared", `limpou todos os campos de responsáveis, dirigentes e data`)
+      toast.success("Responsáveis limpos!")
     }
   }
 
@@ -303,7 +293,6 @@ function SabadoTab() {
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-xs md:text-sm text-muted-foreground">Toque nos campos para editar responsáveis, dirigente e data</p>
         <div className="flex gap-2 self-start sm:self-auto flex-wrap">
-          <ProgramHistory programId={selectedProgram.id} programType="sabado" />
           <ClearButton clearing={clearing} onClick={handleClearAll} />
           <ExportButton exporting={exporting} onClick={handleExportPNG} />
         </div>
@@ -359,9 +348,9 @@ function SabadoTab() {
 
               {/* Mobile Content */}
               <div className="flex items-center justify-between md:hidden">
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-bold px-2 py-0.5 rounded-full" style={{ backgroundColor: "#3b5998", color: "white" }}>{item.time}</span>
-                  {item.duration && <span className="text-xs text-muted-foreground">{item.duration}</span>}
+                <div className="flex gap-2 items-center flex-1 pr-2">
+                  <div className="w-20"><EditableCell value={item.time} saving={savingField === `${item.id}-time`} onSave={(v) => handleCellSave(item.id!, "time", v)} placeholder="Horário" type="time" /></div>
+                  <div className="w-20"><EditableCell value={item.duration} saving={savingField === `${item.id}-duration`} onSave={(v) => handleCellSave(item.id!, "duration", v)} placeholder="Tempo" type="duration" /></div>
                 </div>
                 <div className="flex gap-1">
                   <button type="button" onClick={() => handleAddRowBelow(item.id!, "Culto")} className="p-1.5 rounded-md bg-white/50 text-[#3b5998]">
@@ -425,9 +414,9 @@ function SabadoTab() {
 
               {/* Mobile Content */}
               <div className="flex items-center justify-between md:hidden">
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-bold px-2 py-0.5 rounded-full" style={{ backgroundColor: "#5a7a3a", color: "white" }}>{item.time}</span>
-                  {item.duration && <span className="text-xs text-muted-foreground">{item.duration}</span>}
+                <div className="flex gap-2 items-center flex-1 pr-2">
+                  <div className="w-20"><EditableCell value={item.time} saving={savingField === `${item.id}-time`} onSave={(v) => handleCellSave(item.id!, "time", v)} placeholder="Horário" type="time" /></div>
+                  <div className="w-20"><EditableCell value={item.duration} saving={savingField === `${item.id}-duration`} onSave={(v) => handleCellSave(item.id!, "duration", v)} placeholder="Tempo" type="duration" /></div>
                 </div>
                 <div className="flex gap-1">
                   <button type="button" onClick={() => handleAddRowBelow(item.id!, "Escola Sabatina")} className="p-1.5 rounded-md bg-white/50 text-[#5a7a3a]">
@@ -493,8 +482,6 @@ function DomingoTab() {
   const [dateValue, setDateValue] = useState("")
   const [savingField, setSavingField] = useState("")
   const [clearing, setClearing] = useState(false)
-  const { user } = usePhoneLogin()
-
   useEffect(() => {
     if (selectedProgram) {
       setLeaderValue(selectedProgram.leader || "")
@@ -535,10 +522,9 @@ function DomingoTab() {
       if (ok) {
         toast.success("Salvo!")
         const fTranslated = { time: "o horário", duration: "o tempo", activity: "a atividade", responsible: "o responsável" }[field] || field
-        if (targetItem && user) logHistory(selectedProgram.id, "domingo", user.name, "updated", `alterou ${fTranslated} de "${targetItem.activity}" para "${value || 'vazio'}"`)
       }
     },
-    [selectedProgram, saveProgram, user],
+    [selectedProgram, saveProgram],
   )
 
   async function handleAddRowBelow(itemIndex: number) {
@@ -577,7 +563,6 @@ function DomingoTab() {
     setSavingField("")
     if (ok) {
       toast.success("Dirigente salvo!")
-      if (user && selectedProgram) logHistory(selectedProgram.id, "domingo", user.name, "updated", `alterou o dirigente para "${leaderValue || 'vazio'}"`)
       setEditingLeader(false) 
     }
   }
@@ -588,23 +573,19 @@ function DomingoTab() {
     setSavingField("")
     if (ok) {
       toast.success("Data salva!")
-      if (user && selectedProgram) logHistory(selectedProgram.id, "domingo", user.name, "updated", `alterou a data para "${dateValue}"`)
       setEditingDate(false) 
     }
   }
 
   async function handleClearAll() {
     if (!selectedProgram) return
-    if (!window.confirm("Limpar campos de responsáveis, dirigentes e data? (horário, tempo e atividade NÃO serão afetados)")) return
+    if (!window.confirm("Limpar todos os campos de responsáveis?")) return
     setClearing(true)
     const clearedItems = selectedProgram.program_items.map((item) => ({ ...item, responsible: "" }))
-    const ok = await saveProgram({ items: clearedItems, leader: "", program_date: "" })
+    const ok = await saveProgram({ items: clearedItems })
     setClearing(false)
     if (ok) {
-      setLeaderValue("")
-      setDateValue("")
-      toast.success("Campos limpos!")
-      if (user) logHistory(selectedProgram.id, "domingo", user.name, "cleared", `limpou todos os campos de responsáveis, dirigentes e data`)
+      toast.success("Responsáveis limpos!")
     }
   }
 
@@ -632,7 +613,6 @@ function DomingoTab() {
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-xs md:text-sm text-muted-foreground">Todos os campos são editáveis. Limpar afeta somente responsáveis.</p>
         <div className="flex gap-2 self-start sm:self-auto flex-wrap">
-          <ProgramHistory programId={selectedProgram.id} programType="domingo" />
           <ClearButton clearing={clearing} onClick={handleClearAll} />
           <ExportButton exporting={exporting} onClick={handleExportPNG} />
         </div>
@@ -642,60 +622,84 @@ function DomingoTab() {
         <ProgramSelector programs={programs} selectedId={selectedProgramId} onSelect={setSelectedProgramId} />
       )}
 
-      <div ref={tableRef} className="w-full overflow-x-auto rounded-lg border border-border shadow-sm bg-card">
-        <table className="w-full border-collapse min-w-[480px]">
-          <thead>
-            <tr>
-              <th colSpan={6} className="px-3 py-3 text-center text-sm md:text-base font-bold uppercase tracking-wide" style={{ backgroundColor: "#5b7fa5", color: "#ffffff" }}>
-                <HeaderEditable
-                  title="PROGRAMA DOMINGO"
-                  date={selectedProgram.program_date}
-                  leader={selectedProgram.leader}
-                  editingDate={editingDate}
-                  editingLeader={editingLeader}
-                  dateValue={dateValue}
-                  leaderValue={leaderValue}
-                  savingField={savingField}
-                  setEditingDate={setEditingDate}
-                  setEditingLeader={setEditingLeader}
-                  setDateValue={setDateValue}
-                  setLeaderValue={setLeaderValue}
-                  handleDateSave={handleDateSave}
-                  handleLeaderSave={handleLeaderSave}
-                />
-              </th>
-            </tr>
-            <ColumnHeaders color="#7a9cc6" />
-          </thead>
-          <tbody>
-            {items.map((item, index) => (
-              <tr key={item.id || `dom-${index}`} className="border-b border-[#b8ccdd] group" style={{ backgroundColor: index % 2 === 0 ? "#dce8f4" : "#e8f0f8" }}>
-                <td className="px-1 py-1 text-center">
-                  <button type="button" onClick={() => handleAddRowBelow(index)} className="p-1 rounded hover:bg-white/50 text-[#5b7fa5] transition-colors" title="Adicionar linha abaixo">
-                    <Plus className="h-4 w-4" />
-                  </button>
-                </td>
-                <td className="px-1 md:px-2 py-1">
-                  <EditableCell value={item.time} saving={savingField === `${index}-time`} onSave={(v) => handleCellSave(index, "time", v)} placeholder="Horário" type="time" />
-                </td>
-                <td className="px-1 md:px-2 py-1">
-                  <EditableCell value={item.duration} saving={savingField === `${index}-duration`} onSave={(v) => handleCellSave(index, "duration", v)} placeholder="Tempo" type="duration" />
-                </td>
-                <td className="px-1 md:px-2 py-1">
-                  <EditableCell value={item.activity} saving={savingField === `${index}-activity`} onSave={(v) => handleCellSave(index, "activity", v)} placeholder="Atividade" />
-                </td>
-                <td className="px-1 md:px-2 py-1">
-                  <EditableCell value={item.responsible} saving={savingField === `${index}-responsible`} onSave={(v) => handleCellSave(index, "responsible", v)} placeholder="Responsável" />
-                </td>
-                <td className="px-1 py-1 text-center opacity-0 group-hover:opacity-100 transition-opacity">
-                  <button type="button" onClick={() => handleDeleteRow(index)} className="p-1 rounded hover:bg-white/50 text-destructive/70 hover:text-destructive" title="Excluir linha">
-                    <Trash2 className="h-4 w-4" />
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      <div ref={tableRef} className="w-full rounded-lg border border-border shadow-sm bg-card overflow-hidden">
+        <div className="w-full px-3 py-3 text-center text-sm md:text-base font-bold uppercase tracking-wide" style={{ backgroundColor: "#5b7fa5", color: "#ffffff" }}>
+          <HeaderEditable
+            title="PROGRAMA DOMINGO"
+            date={selectedProgram.program_date}
+            leader={selectedProgram.leader}
+            editingDate={editingDate}
+            editingLeader={editingLeader}
+            dateValue={dateValue}
+            leaderValue={leaderValue}
+            savingField={savingField}
+            setEditingDate={setEditingDate}
+            setEditingLeader={setEditingLeader}
+            setDateValue={setDateValue}
+            setLeaderValue={setLeaderValue}
+            handleDateSave={handleDateSave}
+            handleLeaderSave={handleLeaderSave}
+          />
+        </div>
+
+        <div className="hidden md:grid grid-cols-[40px_80px_80px_1fr_250px_40px] lg:grid-cols-[40px_100px_100px_1fr_300px_40px]" style={{ backgroundColor: "#7a9cc6" }}>
+          <div></div>
+          <div className="px-3 py-2 text-left text-xs font-bold uppercase tracking-wider text-white">Horário</div>
+          <div className="px-3 py-2 text-left text-xs font-bold uppercase tracking-wider text-white">Tempo</div>
+          <div className="px-3 py-2 text-left text-xs font-bold uppercase tracking-wider text-white">Atividade</div>
+          <div className="px-3 py-2 text-left text-xs font-bold uppercase tracking-wider text-white">Responsável</div>
+          <div></div>
+        </div>
+
+        <div className="flex flex-col">
+          {items.map((item, index) => (
+            <div key={item.id || `dom-${index}`} className="flex flex-col md:grid md:grid-cols-[40px_80px_80px_1fr_250px_40px] lg:grid-cols-[40px_100px_100px_1fr_300px_40px] border-b border-[#b8ccdd] p-3 md:p-0 gap-2 md:gap-0 relative group" style={{ backgroundColor: index % 2 === 0 ? "#dce8f4" : "#e8f0f8" }}>
+              <div className="hidden md:flex items-center justify-center">
+                <button type="button" onClick={() => handleAddRowBelow(index)} className="p-1 rounded hover:bg-white/50 text-[#5b7fa5] transition-colors" title="Adicionar linha abaixo">
+                  <Plus className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="flex flex-col gap-2 md:hidden">
+                <div className="flex items-center justify-between">
+                  <div className="flex gap-2 items-center flex-1 pr-2">
+                     <div className="w-20"><EditableCell value={item.time} saving={savingField === `${index}-time`} onSave={(v) => handleCellSave(index, "time", v)} placeholder="Horário" type="time" /></div>
+                     <div className="w-20"><EditableCell value={item.duration} saving={savingField === `${index}-duration`} onSave={(v) => handleCellSave(index, "duration", v)} placeholder="Tempo" type="duration" /></div>
+                  </div>
+                  <div className="flex gap-1">
+                    <button type="button" onClick={() => handleAddRowBelow(index)} className="p-1.5 rounded-md bg-white/50 text-[#5b7fa5]">
+                      <Plus className="h-4 w-4" />
+                    </button>
+                    <button type="button" onClick={() => handleDeleteRow(index)} className="p-1.5 rounded-md bg-white/50 text-destructive">
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div className="hidden md:flex px-1 md:px-2 py-1 items-center">
+                <EditableCell value={item.time} saving={savingField === `${index}-time`} onSave={(v) => handleCellSave(index, "time", v)} placeholder="Horário" type="time" />
+              </div>
+              <div className="hidden md:flex px-1 md:px-2 py-1 items-center">
+                <EditableCell value={item.duration} saving={savingField === `${index}-duration`} onSave={(v) => handleCellSave(index, "duration", v)} placeholder="Tempo" type="duration" />
+              </div>
+              
+              <div className="w-full md:w-auto md:px-2 py-1 flex items-center">
+                <EditableCell value={item.activity} saving={savingField === `${index}-activity`} onSave={(v) => handleCellSave(index, "activity", v)} placeholder="Atividade" />
+              </div>
+              
+              <div className="w-full md:w-auto md:px-2 py-1 flex items-center">
+                <EditableCell value={item.responsible} saving={savingField === `${index}-responsible`} onSave={(v) => handleCellSave(index, "responsible", v)} placeholder="Responsável" />
+              </div>
+
+              <div className="hidden md:flex items-center justify-center">
+                <button type="button" onClick={() => handleDeleteRow(index)} className="p-1 rounded hover:bg-white/50 text-destructive/70 hover:text-destructive transition-colors opacity-0 group-hover:opacity-100" title="Excluir linha">
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
       </div>
     </div>
   )
@@ -715,8 +719,6 @@ function QuartaTab() {
   const [leaderValue, setLeaderValue] = useState("")
   const [savingField, setSavingField] = useState("")
   const [clearing, setClearing] = useState(false)
-  const { user } = usePhoneLogin()
-
   useEffect(() => {
     if (program) setLeaderValue(program.leader || "")
   }, [program])
@@ -754,10 +756,9 @@ function QuartaTab() {
       if (ok) {
         toast.success("Salvo!")
         const fTranslated = { time: "o horário", duration: "o tempo", activity: "a atividade", responsible: "o responsável" }[field] || field
-        if (targetItem && user) logHistory(program.id, "quarta", user.name, "updated", `alterou ${fTranslated} de "${targetItem.activity}" para "${value || 'vazio'}"`)
       }
     },
-    [program, saveProgram, user],
+    [program, saveProgram],
   )
 
   async function handleAddRowBelow(itemIndex: number) {
@@ -796,22 +797,19 @@ function QuartaTab() {
     setSavingField("")
     if (ok) {
       toast.success("Dirigente salvo!")
-      if (user && program) logHistory(program.id, "quarta", user.name, "updated", `alterou o dirigente para "${leaderValue || 'vazio'}"`)
       setEditingLeader(false) 
     }
   }
 
   async function handleClearAll() {
     if (!program) return
-    if (!window.confirm("Limpar campos de responsáveis, dirigentes e data? (horário, tempo e atividade NÃO serão afetados)")) return
+    if (!window.confirm("Limpar todos os campos de responsáveis?")) return
     setClearing(true)
     const clearedItems = (program.program_items || []).map((item) => ({ ...item, responsible: "" }))
-    const ok = await saveProgram({ items: clearedItems, leader: "", program_date: "" })
+    const ok = await saveProgram({ items: clearedItems })
     setClearing(false)
     if (ok) {
-      setLeaderValue("")
-      toast.success("Campos limpos!")
-      if (user) logHistory(program.id, "quarta", user.name, "cleared", `limpou todos os campos de responsáveis, dirigentes e data`)
+      toast.success("Responsáveis limpos!")
     }
   }
 
@@ -825,7 +823,6 @@ function QuartaTab() {
     const ok = await saveProgram({ items: reordered })
     if (ok) {
       toast.success("Ordem alterada!")
-      if (user) logHistory(program.id, "quarta", user.name, "updated", `alterou a ordem da atividade "${items[toIndex].activity}" para ${direction === "up" ? "cima" : "baixo"}`)
     }
   }
 
@@ -855,78 +852,98 @@ function QuartaTab() {
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-xs md:text-sm text-muted-foreground">Todos os campos são editáveis. Limpar afeta somente responsáveis.</p>
         <div className="flex gap-2 self-start sm:self-auto flex-wrap">
-          <ProgramHistory programId={programId || ""} programType="quarta" />
           <ClearButton clearing={clearing} onClick={handleClearAll} />
           <ExportButton exporting={exporting} onClick={handleExportPNG} />
         </div>
       </div>
 
-      <div ref={tableRef} className="w-full overflow-x-auto rounded-lg border border-border shadow-sm bg-card" style={{ minWidth: 600 }}>
-        <table className="w-full border-collapse" style={{ minWidth: 600 }}>
-          <thead>
-            <tr>
-              <th colSpan={7} className="px-3 py-3 text-center text-sm md:text-base font-bold uppercase tracking-wide" style={{ backgroundColor: quartaColor, color: "#ffffff" }}>
-                PROGRAMA DE QUARTA-FEIRA - {editingLeader ? (
-                  <span className="inline-flex items-center gap-1">
-                    <input value={leaderValue} onChange={(e) => setLeaderValue(e.target.value)} onBlur={handleLeaderSave} onKeyDown={(e) => e.key === "Enter" && handleLeaderSave()} autoFocus className="bg-white/20 border border-white/40 rounded px-2 py-0.5 text-sm w-48 text-white placeholder-white/60 outline-none" placeholder="Dirigentes" />
-                    {savingField === "leader" && <Loader2 className="h-3 w-3 animate-spin" />}
-                  </span>
-                ) : (
-                  <button onClick={() => setEditingLeader(true)} className="hover:bg-white/10 px-2 py-0.5 rounded inline-flex items-center gap-1">
-                    {program.leader || "Definir dirigentes"} <Pencil className="h-3 w-3 opacity-60" />
-                  </button>
-                )}
-              </th>
-            </tr>
-            <tr>
-              <th className="w-[40px]" style={{ backgroundColor: quartaColorLight }}></th>
-              <th className="px-2 md:px-3 py-2 text-left text-[11px] md:text-xs font-bold uppercase tracking-wider w-[80px] md:w-[100px]" style={{ backgroundColor: quartaColorLight, color: "#ffffff" }}>Horário</th>
-              <th className="px-2 md:px-3 py-2 text-left text-[11px] md:text-xs font-bold uppercase tracking-wider w-[80px] md:w-[100px]" style={{ backgroundColor: quartaColorLight, color: "#ffffff" }}>Tempo</th>
-              <th className="px-2 md:px-3 py-2 text-left text-[11px] md:text-xs font-bold uppercase tracking-wider" style={{ backgroundColor: quartaColorLight, color: "#ffffff" }}>Atividade</th>
-              <th className="px-2 md:px-3 py-2 text-left text-[11px] md:text-xs font-bold uppercase tracking-wider w-[140px] md:w-[280px]" style={{ backgroundColor: quartaColorLight, color: "#ffffff" }}>Responsável</th>
-              <th className="w-[50px]" style={{ backgroundColor: quartaColorLight }}></th>
-              <th className="w-[40px]" style={{ backgroundColor: quartaColorLight }}></th>
-            </tr>
-          </thead>
-          <tbody>
-            {items.map((item, index) => (
-              <tr key={item.id || `qua-${index}`} className="border-b border-[#a8ccb8] group" style={{ backgroundColor: index % 2 === 0 ? "#d4e8dc" : "#e2f0e8" }}>
-                <td className="px-1 py-1 text-center">
-                  <button type="button" onClick={() => handleAddRowBelow(index)} className="p-1 rounded hover:bg-white/50 text-[#3a6b4f] transition-colors" title="Adicionar linha abaixo">
-                    <Plus className="h-4 w-4" />
-                  </button>
-                </td>
-                <td className="px-1 md:px-2 py-1">
-                  <EditableCell value={item.time} saving={savingField === `${index}-time`} onSave={(v) => handleCellSave(index, "time", v)} placeholder="Horário" type="time" />
-                </td>
-                <td className="px-1 md:px-2 py-1">
-                  <EditableCell value={item.duration} saving={savingField === `${index}-duration`} onSave={(v) => handleCellSave(index, "duration", v)} placeholder="Tempo" type="duration" />
-                </td>
-                <td className="px-1 md:px-2 py-1">
-                  <EditableCell value={item.activity} saving={savingField === `${index}-activity`} onSave={(v) => handleCellSave(index, "activity", v)} placeholder="Atividade" />
-                </td>
-                <td className="px-1 md:px-2 py-1">
-                  <EditableCell value={item.responsible} saving={savingField === `${index}-responsible`} onSave={(v) => handleCellSave(index, "responsible", v)} placeholder="Responsável" />
-                </td>
-                <td className="px-1 py-1">
-                  <div className="flex flex-col items-center gap-0.5">
-                    <button type="button" onClick={() => handleMoveRow(index, "up")} disabled={index === 0} className="p-0.5 rounded hover:bg-white/60 disabled:opacity-30 disabled:cursor-not-allowed">
-                      <ChevronUp className="h-3.5 w-3.5 text-gray-600" />
+      <div ref={tableRef} className="w-full rounded-lg border border-border shadow-sm bg-card overflow-hidden">
+        <div className="w-full px-3 py-3 text-center text-sm md:text-base font-bold uppercase tracking-wide" style={{ backgroundColor: quartaColor, color: "#ffffff" }}>
+          PROGRAMA DE QUARTA-FEIRA - {editingLeader ? (
+            <span className="inline-flex items-center gap-1">
+              <input value={leaderValue} onChange={(e) => setLeaderValue(e.target.value)} onBlur={handleLeaderSave} onKeyDown={(e) => e.key === "Enter" && handleLeaderSave()} autoFocus className="bg-white/20 border border-white/40 rounded px-2 py-0.5 text-sm w-48 text-white placeholder-white/60 outline-none" placeholder="Dirigentes" />
+              {savingField === "leader" && <Loader2 className="h-3 w-3 animate-spin" />}
+            </span>
+          ) : (
+            <button onClick={() => setEditingLeader(true)} className="hover:bg-white/10 px-2 py-0.5 rounded inline-flex items-center gap-1">
+              {program.leader || "Definir dirigentes"} <Pencil className="h-3 w-3 opacity-60" />
+            </button>
+          )}
+        </div>
+
+        <div className="hidden md:grid grid-cols-[40px_80px_80px_1fr_250px_40px_40px] lg:grid-cols-[40px_100px_100px_1fr_300px_40px_40px]" style={{ backgroundColor: quartaColorLight }}>
+          <div></div>
+          <div className="px-3 py-2 text-left text-xs font-bold uppercase tracking-wider text-white">Horário</div>
+          <div className="px-3 py-2 text-left text-xs font-bold uppercase tracking-wider text-white">Tempo</div>
+          <div className="px-3 py-2 text-left text-xs font-bold uppercase tracking-wider text-white">Atividade</div>
+          <div className="px-3 py-2 text-left text-xs font-bold uppercase tracking-wider text-white">Responsável</div>
+          <div></div>
+          <div></div>
+        </div>
+
+        <div className="flex flex-col">
+          {items.map((item, index) => (
+            <div key={item.id || `qua-${index}`} className="flex flex-col md:grid md:grid-cols-[40px_80px_80px_1fr_250px_40px_40px] lg:grid-cols-[40px_100px_100px_1fr_300px_40px_40px] border-b border-[#a8ccb8] p-3 md:p-0 gap-2 md:gap-0 relative group" style={{ backgroundColor: index % 2 === 0 ? "#d4e8dc" : "#e2f0e8" }}>
+              <div className="hidden md:flex items-center justify-center">
+                <button type="button" onClick={() => handleAddRowBelow(index)} className="p-1 rounded hover:bg-white/50 text-[#3a6b4f] transition-colors" title="Adicionar linha abaixo">
+                  <Plus className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="flex flex-col gap-2 md:hidden">
+                <div className="flex items-center justify-between">
+                  <div className="flex gap-2 items-center flex-1 pr-2">
+                     <div className="w-20"><EditableCell value={item.time} saving={savingField === `${index}-time`} onSave={(v) => handleCellSave(index, "time", v)} placeholder="Horário" type="time" /></div>
+                     <div className="w-20"><EditableCell value={item.duration} saving={savingField === `${index}-duration`} onSave={(v) => handleCellSave(index, "duration", v)} placeholder="Tempo" type="duration" /></div>
+                  </div>
+                  <div className="flex gap-1">
+                    <button type="button" onClick={() => handleAddRowBelow(index)} className="p-1.5 rounded-md bg-white/50 text-[#3a6b4f]">
+                      <Plus className="h-4 w-4" />
                     </button>
-                    <button type="button" onClick={() => handleMoveRow(index, "down")} disabled={index === items.length - 1} className="p-0.5 rounded hover:bg-white/60 disabled:opacity-30 disabled:cursor-not-allowed">
-                      <ChevronDown className="h-3.5 w-3.5 text-gray-600" />
+                    <button type="button" onClick={() => handleMoveRow(index, "up")} disabled={index === 0} className="p-1.5 rounded-md bg-white/50 text-gray-600 disabled:opacity-30">
+                      <ChevronUp className="h-4 w-4" />
+                    </button>
+                    <button type="button" onClick={() => handleMoveRow(index, "down")} disabled={index === items.length - 1} className="p-1.5 rounded-md bg-white/50 text-gray-600 disabled:opacity-30">
+                      <ChevronDown className="h-4 w-4" />
+                    </button>
+                    <button type="button" onClick={() => handleDeleteRow(index)} className="p-1.5 rounded-md bg-white/50 text-destructive">
+                      <Trash2 className="h-4 w-4" />
                     </button>
                   </div>
-                </td>
-                <td className="px-1 py-1 text-center opacity-0 group-hover:opacity-100 transition-opacity">
-                  <button type="button" onClick={() => handleDeleteRow(index)} className="p-1 rounded hover:bg-white/50 text-destructive/70 hover:text-destructive" title="Excluir linha">
-                    <Trash2 className="h-4 w-4" />
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+                </div>
+              </div>
+
+              <div className="hidden md:flex px-1 md:px-2 py-1 items-center">
+                <EditableCell value={item.time} saving={savingField === `${index}-time`} onSave={(v) => handleCellSave(index, "time", v)} placeholder="Horário" type="time" />
+              </div>
+              <div className="hidden md:flex px-1 md:px-2 py-1 items-center">
+                <EditableCell value={item.duration} saving={savingField === `${index}-duration`} onSave={(v) => handleCellSave(index, "duration", v)} placeholder="Tempo" type="duration" />
+              </div>
+              
+              <div className="w-full md:w-auto md:px-2 py-1 flex items-center">
+                <EditableCell value={item.activity} saving={savingField === `${index}-activity`} onSave={(v) => handleCellSave(index, "activity", v)} placeholder="Atividade" />
+              </div>
+              
+              <div className="w-full md:w-auto md:px-2 py-1 flex items-center">
+                <EditableCell value={item.responsible} saving={savingField === `${index}-responsible`} onSave={(v) => handleCellSave(index, "responsible", v)} placeholder="Responsável" />
+              </div>
+
+              <div className="hidden md:flex items-center justify-center gap-0.5">
+                <button type="button" onClick={() => handleMoveRow(index, "up")} disabled={index === 0} className="p-0.5 rounded hover:bg-white/60 disabled:opacity-30 disabled:cursor-not-allowed">
+                  <ChevronUp className="h-3.5 w-3.5 text-gray-600" />
+                </button>
+                <button type="button" onClick={() => handleMoveRow(index, "down")} disabled={index === items.length - 1} className="p-0.5 rounded hover:bg-white/60 disabled:opacity-30 disabled:cursor-not-allowed">
+                  <ChevronDown className="h-3.5 w-3.5 text-gray-600" />
+                </button>
+              </div>
+              <div className="hidden md:flex items-center justify-center">
+                <button type="button" onClick={() => handleDeleteRow(index)} className="p-1 rounded hover:bg-white/50 text-destructive/70 hover:text-destructive transition-colors opacity-0 group-hover:opacity-100" title="Excluir linha">
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
       </div>
     </div>
   )
@@ -963,8 +980,6 @@ function EspeciaisTab() {
   const [savingField, setSavingField] = useState("")
   const [clearing, setClearing] = useState(false)
   const [saving, setSaving] = useState(false)
-  const { user } = usePhoneLogin()
-
   const [newTitle, setNewTitle] = useState("")
   const [newDate, setNewDate] = useState("")
   const [newLeader, setNewLeader] = useState("")
@@ -1013,10 +1028,9 @@ function EspeciaisTab() {
       if (ok) {
         toast.success("Salvo!")
         const fTranslated = { time: "o horário", duration: "o tempo", activity: "a atividade", responsible: "o responsável" }[field] || field
-        if (targetItem && user) logHistory(selectedProgram.id, "especiais", user.name, "updated", `alterou ${fTranslated} de "${targetItem.activity}" para "${value || 'vazio'}"`)
       }
     },
-    [selectedProgram, saveProgram, user],
+    [selectedProgram, saveProgram],
   )
 
   async function handleTitleSave() {
@@ -1025,7 +1039,6 @@ function EspeciaisTab() {
     setSavingField("")
     if (ok) {
       toast.success("Titulo salvo!")
-      if (user && selectedProgram) logHistory(selectedProgram.id, "especiais", user.name, "updated", `alterou o titulo para "${titleValue}"`)
       setEditingTitle(false) 
     }
   }
@@ -1036,7 +1049,6 @@ function EspeciaisTab() {
     setSavingField("")
     if (ok) {
       toast.success("Dirigente salvo!")
-      if (user && selectedProgram) logHistory(selectedProgram.id, "especiais", user.name, "updated", `alterou o dirigente para "${leaderValue || 'vazio'}"`)
       setEditingLeader(false) 
     }
   }
@@ -1047,23 +1059,19 @@ function EspeciaisTab() {
     setSavingField("")
     if (ok) {
       toast.success("Data salva!")
-      if (user && selectedProgram) logHistory(selectedProgram.id, "especiais", user.name, "updated", `alterou a data para "${dateValue}"`)
       setEditingDate(false) 
     }
   }
 
   async function handleClearAll() {
     if (!selectedProgram) return
-    if (!window.confirm("Limpar campos de responsáveis, dirigentes e data? (horário, tempo e atividade NÃO serão afetados)")) return
+    if (!window.confirm("Limpar todos os campos de responsáveis?")) return
     setClearing(true)
     const clearedItems = (selectedProgram.program_items || []).map((item) => ({ ...item, responsible: "" }))
-    const ok = await saveProgram({ items: clearedItems, leader: "", program_date: "" })
+    const ok = await saveProgram({ items: clearedItems })
     setClearing(false)
     if (ok) {
-      setLeaderValue("")
-      setDateValue("")
-      toast.success("Campos limpos!")
-      if (user) logHistory(selectedProgram.id, "especiais", user.name, "cleared", `limpou todos os campos de responsáveis, dirigentes e data`)
+      toast.success("Responsáveis limpos!")
     }
   }
 
@@ -1094,7 +1102,6 @@ function EspeciaisTab() {
     const ok = await saveProgram({ items: reordered })
     if (ok) {
       toast.success("Ordem alterada!")
-      if (user) logHistory(selectedProgram.id, "especiais", user.name, "updated", `alterou a ordem da atividade "${items[toIndex].activity}" para ${direction === "up" ? "cima" : "baixo"}`)
     }
   }
 
@@ -1245,54 +1252,73 @@ function EspeciaisTab() {
             </div>
           </div>
 
-          <div className="w-full overflow-x-auto rounded-lg border border-border shadow-sm" style={{ minWidth: 600 }}>
-            <table className="w-full border-collapse" style={{ minWidth: 600 }}>
-              <thead>
-                <tr>
-                  <th colSpan={7} className="px-3 py-3 text-center text-sm md:text-base font-bold uppercase tracking-wide" style={{ backgroundColor: specialColor, color: "#ffffff" }}>
-                    {newTitle || "PROGRAMA ESPECIAL"}{newDate ? ` - ${formatDate(newDate)}` : ""}{newLeader ? ` - ${newLeader}` : ""}
-                  </th>
-                </tr>
-                <tr>
-                  <th className="w-[40px]" style={{ backgroundColor: specialColorLight }}></th>
-                  <th className="px-2 md:px-3 py-2 text-left text-[11px] md:text-xs font-bold uppercase tracking-wider w-[80px] md:w-[100px]" style={{ backgroundColor: specialColorLight, color: "#ffffff" }}>Horário</th>
-                  <th className="px-2 md:px-3 py-2 text-left text-[11px] md:text-xs font-bold uppercase tracking-wider w-[80px] md:w-[100px]" style={{ backgroundColor: specialColorLight, color: "#ffffff" }}>Tempo</th>
-                  <th className="px-2 md:px-3 py-2 text-left text-[11px] md:text-xs font-bold uppercase tracking-wider" style={{ backgroundColor: specialColorLight, color: "#ffffff" }}>Atividade</th>
-                  <th className="px-2 md:px-3 py-2 text-left text-[11px] md:text-xs font-bold uppercase tracking-wider w-[140px] md:w-[200px]" style={{ backgroundColor: specialColorLight, color: "#ffffff" }}>Responsável</th>
-                  <th className="w-[40px]" style={{ backgroundColor: specialColorLight }}></th>
-                </tr>
-              </thead>
-              <tbody>
-                {newItems.map((item, idx) => (
-                  <tr key={idx} className="border-b border-[#c4b8d4] group" style={{ backgroundColor: idx % 2 === 0 ? "#e8dff0" : "#f0eaf6" }}>
-                    <td className="px-1 py-1 text-center">
-                      <button type="button" onClick={() => handleAddNewRowBelow(idx)} className="p-1 rounded hover:bg-white/50 text-[#6b4f8a] transition-colors" title="Adicionar linha abaixo">
-                        <Plus className="h-4 w-4" />
-                      </button>
-                    </td>
-                    <td className="px-1 md:px-2 py-1">
-                      <input type="text" value={item.time} onChange={(e) => handleNewItemChange(idx, "time", e.target.value)} placeholder="19:00" className="w-full text-xs md:text-sm py-1.5 px-2 rounded border border-dashed border-gray-300 bg-white/40 text-left outline-none focus:ring-1 focus:ring-purple-400" />
-                    </td>
-                    <td className="px-1 md:px-2 py-1">
-                      <input type="text" value={item.duration} onChange={(e) => handleNewItemChange(idx, "duration", e.target.value)} onBlur={(e) => handleNewItemChange(idx, "duration", formatDurationInput(e.target.value))} placeholder="15 min" className="w-full text-xs md:text-sm py-1.5 px-2 rounded border border-dashed border-gray-300 bg-white/40 text-left outline-none focus:ring-1 focus:ring-purple-400" />
-                    </td>
-                    <td className="px-1 md:px-2 py-1">
-                      <input type="text" value={item.activity} onChange={(e) => handleNewItemChange(idx, "activity", e.target.value)} placeholder="Atividade" className="w-full text-xs md:text-sm py-1.5 px-2 rounded border border-dashed border-gray-300 bg-white/40 text-left outline-none focus:ring-1 focus:ring-purple-400" />
-                    </td>
-                    <td className="px-1 md:px-2 py-1">
-                      <input type="text" value={item.responsible} onChange={(e) => handleNewItemChange(idx, "responsible", e.target.value)} placeholder="Responsável" className="w-full text-xs md:text-sm py-1.5 px-2 rounded border border-dashed border-gray-300 bg-white/40 text-left outline-none focus:ring-1 focus:ring-purple-400" />
-                    </td>
-                    <td className="px-1 py-1 text-center">
-                      {newItems.length > 1 && (
-                        <button type="button" onClick={() => setNewItems(newItems.filter((_, i) => i !== idx))} className="text-destructive hover:text-destructive/80 p-1">
-                          <Trash2 className="h-3.5 w-3.5" />
+          <div className="w-full rounded-lg border border-border shadow-sm bg-card overflow-hidden">
+            <div className="w-full px-3 py-3 text-center text-sm md:text-base font-bold uppercase tracking-wide" style={{ backgroundColor: specialColor, color: "#ffffff" }}>
+              {newTitle || "PROGRAMA ESPECIAL"}{newDate ? ` - ${formatDate(newDate)}` : ""}{newLeader ? ` - ${newLeader}` : ""}
+            </div>
+
+            <div className="hidden md:grid grid-cols-[40px_80px_80px_1fr_250px_40px] lg:grid-cols-[40px_100px_100px_1fr_300px_40px]" style={{ backgroundColor: specialColorLight }}>
+              <div></div>
+              <div className="px-3 py-2 text-left text-xs font-bold uppercase tracking-wider text-white">Horário</div>
+              <div className="px-3 py-2 text-left text-xs font-bold uppercase tracking-wider text-white">Tempo</div>
+              <div className="px-3 py-2 text-left text-xs font-bold uppercase tracking-wider text-white">Atividade</div>
+              <div className="px-3 py-2 text-left text-xs font-bold uppercase tracking-wider text-white">Responsável</div>
+              <div></div>
+            </div>
+
+            <div className="flex flex-col">
+              {newItems.map((item, idx) => (
+                <div key={idx} className="flex flex-col md:grid md:grid-cols-[40px_80px_80px_1fr_250px_40px] lg:grid-cols-[40px_100px_100px_1fr_300px_40px] border-b border-[#c4b8d4] p-3 md:p-0 gap-2 md:gap-0 relative group" style={{ backgroundColor: idx % 2 === 0 ? "#e8dff0" : "#f0eaf6" }}>
+                  <div className="hidden md:flex items-center justify-center">
+                    <button type="button" onClick={() => handleAddNewRowBelow(idx)} className="p-1 rounded hover:bg-white/50 text-[#6b4f8a] transition-colors" title="Adicionar linha abaixo">
+                      <Plus className="h-4 w-4" />
+                    </button>
+                  </div>
+
+                  <div className="flex flex-col gap-2 md:hidden">
+                    <div className="flex items-center justify-between">
+                      <div className="flex gap-2 items-center flex-1 pr-2">
+                         <div className="w-20"><input type="text" value={item.time} onChange={(e) => handleNewItemChange(idx, "time", e.target.value)} placeholder="19:00" className="w-full text-xs md:text-sm py-1.5 px-2 rounded border border-dashed border-gray-300 bg-white/40 text-left outline-none focus:ring-1 focus:ring-purple-400" /></div>
+                         <div className="w-20"><input type="text" value={item.duration} onChange={(e) => handleNewItemChange(idx, "duration", e.target.value)} onBlur={(e) => handleNewItemChange(idx, "duration", formatDurationInput(e.target.value))} placeholder="15 min" className="w-full text-xs md:text-sm py-1.5 px-2 rounded border border-dashed border-gray-300 bg-white/40 text-left outline-none focus:ring-1 focus:ring-purple-400" /></div>
+                      </div>
+                      <div className="flex gap-1">
+                        <button type="button" onClick={() => handleAddNewRowBelow(idx)} className="p-1.5 rounded-md bg-white/50 text-[#6b4f8a]">
+                          <Plus className="h-4 w-4" />
                         </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                        {newItems.length > 1 && (
+                          <button type="button" onClick={() => setNewItems(newItems.filter((_, i) => i !== idx))} className="p-1.5 rounded-md bg-white/50 text-destructive">
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="hidden md:flex px-1 md:px-2 py-1 items-center">
+                    <input type="text" value={item.time} onChange={(e) => handleNewItemChange(idx, "time", e.target.value)} placeholder="19:00" className="w-full text-xs md:text-sm py-1.5 px-2 rounded border border-dashed border-gray-300 bg-white/40 text-left outline-none focus:ring-1 focus:ring-purple-400" />
+                  </div>
+                  <div className="hidden md:flex px-1 md:px-2 py-1 items-center">
+                    <input type="text" value={item.duration} onChange={(e) => handleNewItemChange(idx, "duration", e.target.value)} onBlur={(e) => handleNewItemChange(idx, "duration", formatDurationInput(e.target.value))} placeholder="15 min" className="w-full text-xs md:text-sm py-1.5 px-2 rounded border border-dashed border-gray-300 bg-white/40 text-left outline-none focus:ring-1 focus:ring-purple-400" />
+                  </div>
+                  
+                  <div className="w-full md:w-auto md:px-2 py-1 flex items-center">
+                    <input type="text" value={item.activity} onChange={(e) => handleNewItemChange(idx, "activity", e.target.value)} placeholder="Atividade" className="w-full text-xs md:text-sm py-1.5 px-2 rounded border border-dashed border-gray-300 bg-white/40 text-left outline-none focus:ring-1 focus:ring-purple-400" />
+                  </div>
+                  
+                  <div className="w-full md:w-auto md:px-2 py-1 flex items-center">
+                    <input type="text" value={item.responsible} onChange={(e) => handleNewItemChange(idx, "responsible", e.target.value)} placeholder="Responsável" className="w-full text-xs md:text-sm py-1.5 px-2 rounded border border-dashed border-gray-300 bg-white/40 text-left outline-none focus:ring-1 focus:ring-purple-400" />
+                  </div>
+
+                  <div className="hidden md:flex items-center justify-center">
+                    {newItems.length > 1 && (
+                      <button type="button" onClick={() => setNewItems(newItems.filter((_, i) => i !== idx))} className="text-destructive hover:text-destructive/80 p-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
             <button
               type="button"
               onClick={() => {
@@ -1321,7 +1347,6 @@ function EspeciaisTab() {
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <p className="text-xs md:text-sm text-muted-foreground">Todos os campos são editáveis. Use as setas para reordenar.</p>
             <div className="flex gap-2 self-start sm:self-auto flex-wrap">
-              <ProgramHistory programId={selectedProgram.id} programType="especiais" />
               <ClearButton clearing={clearing} onClick={handleClearAll} />
               <Button onClick={handleDeleteProgram} size="sm" variant="outline" className="gap-1.5 border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive bg-transparent">
                 <Trash2 className="h-4 w-4" /> Excluir
@@ -1330,94 +1355,115 @@ function EspeciaisTab() {
             </div>
           </div>
 
-          <div ref={tableRef} className="w-full overflow-x-auto rounded-lg border border-border shadow-sm bg-card" style={{ minWidth: 600 }}>
-            <table className="w-full border-collapse" style={{ minWidth: 600 }}>
-              <thead>
-                <tr>
-                  <th colSpan={7} className="px-3 py-3 text-center text-sm md:text-base font-bold uppercase tracking-wide" style={{ backgroundColor: specialColor, color: "#ffffff" }}>
-                    {editingTitle ? (
-                      <span className="inline-flex items-center gap-1">
-                        <input value={titleValue} onChange={(e) => setTitleValue(e.target.value)} onBlur={handleTitleSave} onKeyDown={(e) => e.key === "Enter" && handleTitleSave()} autoFocus className="bg-white/20 border border-white/40 rounded px-2 py-0.5 text-sm w-40 text-white placeholder-white/60 outline-none" />
-                        {savingField === "title" && <Loader2 className="h-3 w-3 animate-spin" />}
-                      </span>
-                    ) : (
-                      <button onClick={() => setEditingTitle(true)} className="hover:bg-white/10 px-2 py-0.5 rounded inline-flex items-center gap-1">
-                        {selectedProgram.title} <Pencil className="h-3 w-3 opacity-60" />
-                      </button>
-                    )}
-                    {" - "}
-                    {editingDate ? (
-                      <span className="inline-flex items-center gap-1">
-                        <input type="date" value={dateValue} onChange={(e) => setDateValue(e.target.value)} onBlur={handleDateSave} autoFocus className="bg-white/20 border border-white/40 rounded px-2 py-0.5 text-sm text-white outline-none" />
-                        {savingField === "date" && <Loader2 className="h-3 w-3 animate-spin" />}
-                      </span>
-                    ) : (
-                      <button onClick={() => setEditingDate(true)} className="hover:bg-white/10 px-2 py-0.5 rounded inline-flex items-center gap-1">
-                        {formatDate(selectedProgram.program_date)} <Pencil className="h-3 w-3 opacity-60" />
-                      </button>
-                    )}
-                    {" - "}
-                    {editingLeader ? (
-                      <span className="inline-flex items-center gap-1">
-                        <input value={leaderValue} onChange={(e) => setLeaderValue(e.target.value)} onBlur={handleLeaderSave} onKeyDown={(e) => e.key === "Enter" && handleLeaderSave()} autoFocus className="bg-white/20 border border-white/40 rounded px-2 py-0.5 text-sm w-40 text-white placeholder-white/60 outline-none" placeholder="Dirigente" />
-                        {savingField === "leader" && <Loader2 className="h-3 w-3 animate-spin" />}
-                      </span>
-                    ) : (
-                      <button onClick={() => setEditingLeader(true)} className="hover:bg-white/10 px-2 py-0.5 rounded inline-flex items-center gap-1">
-                        {selectedProgram.leader || "Dirigente"} <Pencil className="h-3 w-3 opacity-60" />
-                      </button>
-                    )}
-                  </th>
-                </tr>
-                <tr>
-                  <th className="w-[40px]" style={{ backgroundColor: specialColorLight }}></th>
-                  <th className="px-2 md:px-3 py-2 text-left text-[11px] md:text-xs font-bold uppercase tracking-wider w-[80px] md:w-[100px]" style={{ backgroundColor: specialColorLight, color: "#ffffff" }}>Horário</th>
-                  <th className="px-2 md:px-3 py-2 text-left text-[11px] md:text-xs font-bold uppercase tracking-wider w-[80px] md:w-[100px]" style={{ backgroundColor: specialColorLight, color: "#ffffff" }}>Tempo</th>
-                  <th className="px-2 md:px-3 py-2 text-left text-[11px] md:text-xs font-bold uppercase tracking-wider" style={{ backgroundColor: specialColorLight, color: "#ffffff" }}>Atividade</th>
-                  <th className="px-2 md:px-3 py-2 text-left text-[11px] md:text-xs font-bold uppercase tracking-wider w-[140px] md:w-[200px]" style={{ backgroundColor: specialColorLight, color: "#ffffff" }}>Responsável</th>
-                  <th className="w-[50px]" style={{ backgroundColor: specialColorLight }}></th>
-                  <th className="w-[40px]" style={{ backgroundColor: specialColorLight }}></th>
-                </tr>
-              </thead>
-              <tbody>
-                {(selectedProgram.program_items || []).map((item, index) => (
-                  <tr key={item.id || `esp-${index}`} className="border-b border-[#c4b8d4] group" style={{ backgroundColor: index % 2 === 0 ? "#e8dff0" : "#f0eaf6" }}>
-                    <td className="px-1 py-1 text-center">
-                      <button type="button" onClick={() => handleAddRowBelow(index)} className="p-1 rounded hover:bg-white/50 text-[#6b4f8a] transition-colors" title="Adicionar linha abaixo">
-                        <Plus className="h-4 w-4" />
-                      </button>
-                    </td>
-                    <td className="px-1 md:px-2 py-1">
-                      <EditableCell value={item.time} saving={savingField === `${index}-time`} onSave={(v) => handleCellSave(index, "time", v)} placeholder="Horário" type="time" />
-                    </td>
-                    <td className="px-1 md:px-2 py-1">
-                      <EditableCell value={item.duration} saving={savingField === `${index}-duration`} onSave={(v) => handleCellSave(index, "duration", v)} placeholder="Tempo" type="duration" />
-                    </td>
-                    <td className="px-1 md:px-2 py-1">
-                      <EditableCell value={item.activity} saving={savingField === `${index}-activity`} onSave={(v) => handleCellSave(index, "activity", v)} placeholder="Atividade" />
-                    </td>
-                    <td className="px-1 md:px-2 py-1">
-                      <EditableCell value={item.responsible} saving={savingField === `${index}-responsible`} onSave={(v) => handleCellSave(index, "responsible", v)} placeholder="Responsável" />
-                    </td>
-                    <td className="px-1 py-1">
-                      <div className="flex flex-col items-center gap-0.5">
-                        <button type="button" onClick={() => handleMoveRow(index, "up")} disabled={index === 0} className="p-0.5 rounded hover:bg-white/60 disabled:opacity-30 disabled:cursor-not-allowed">
-                          <ChevronUp className="h-3.5 w-3.5 text-gray-600" />
+          <div ref={tableRef} className="w-full rounded-lg border border-border shadow-sm bg-card overflow-hidden">
+            <div className="w-full px-3 py-3 text-center text-sm md:text-base font-bold uppercase tracking-wide flex items-center justify-center flex-wrap gap-1" style={{ backgroundColor: specialColor, color: "#ffffff" }}>
+              {editingTitle ? (
+                <span className="inline-flex items-center gap-1">
+                  <input value={titleValue} onChange={(e) => setTitleValue(e.target.value)} onBlur={handleTitleSave} onKeyDown={(e) => e.key === "Enter" && handleTitleSave()} autoFocus className="bg-white/20 border border-white/40 rounded px-2 py-0.5 text-sm w-40 text-white placeholder-white/60 outline-none" />
+                  {savingField === "title" && <Loader2 className="h-3 w-3 animate-spin" />}
+                </span>
+              ) : (
+                <button onClick={() => setEditingTitle(true)} className="hover:bg-white/10 px-2 py-0.5 rounded inline-flex items-center gap-1">
+                  {selectedProgram.title} <Pencil className="h-3 w-3 opacity-60" />
+                </button>
+              )}
+              {" - "}
+              {editingDate ? (
+                <span className="inline-flex items-center gap-1">
+                  <input type="date" value={dateValue} onChange={(e) => setDateValue(e.target.value)} onBlur={handleDateSave} autoFocus className="bg-white/20 border border-white/40 rounded px-2 py-0.5 text-sm text-white outline-none" />
+                  {savingField === "date" && <Loader2 className="h-3 w-3 animate-spin" />}
+                </span>
+              ) : (
+                <button onClick={() => setEditingDate(true)} className="hover:bg-white/10 px-2 py-0.5 rounded inline-flex items-center gap-1">
+                  {formatDate(selectedProgram.program_date)} <Pencil className="h-3 w-3 opacity-60" />
+                </button>
+              )}
+              {" - "}
+              {editingLeader ? (
+                <span className="inline-flex items-center gap-1">
+                  <input value={leaderValue} onChange={(e) => setLeaderValue(e.target.value)} onBlur={handleLeaderSave} onKeyDown={(e) => e.key === "Enter" && handleLeaderSave()} autoFocus className="bg-white/20 border border-white/40 rounded px-2 py-0.5 text-sm w-40 text-white placeholder-white/60 outline-none" placeholder="Dirigente" />
+                  {savingField === "leader" && <Loader2 className="h-3 w-3 animate-spin" />}
+                </span>
+              ) : (
+                <button onClick={() => setEditingLeader(true)} className="hover:bg-white/10 px-2 py-0.5 rounded inline-flex items-center gap-1">
+                  {selectedProgram.leader || "Dirigente"} <Pencil className="h-3 w-3 opacity-60" />
+                </button>
+              )}
+            </div>
+
+            <div className="hidden md:grid grid-cols-[40px_80px_80px_1fr_250px_40px_40px] lg:grid-cols-[40px_100px_100px_1fr_300px_40px_40px]" style={{ backgroundColor: specialColorLight }}>
+              <div></div>
+              <div className="px-3 py-2 text-left text-xs font-bold uppercase tracking-wider text-white">Horário</div>
+              <div className="px-3 py-2 text-left text-xs font-bold uppercase tracking-wider text-white">Tempo</div>
+              <div className="px-3 py-2 text-left text-xs font-bold uppercase tracking-wider text-white">Atividade</div>
+              <div className="px-3 py-2 text-left text-xs font-bold uppercase tracking-wider text-white">Responsável</div>
+              <div></div>
+              <div></div>
+            </div>
+
+            <div className="flex flex-col">
+              {(selectedProgram.program_items || []).map((item, index) => (
+                <div key={item.id || `esp-${index}`} className="flex flex-col md:grid md:grid-cols-[40px_80px_80px_1fr_250px_40px_40px] lg:grid-cols-[40px_100px_100px_1fr_300px_40px_40px] border-b border-[#c4b8d4] p-3 md:p-0 gap-2 md:gap-0 relative group" style={{ backgroundColor: index % 2 === 0 ? "#e8dff0" : "#f0eaf6" }}>
+                  <div className="hidden md:flex items-center justify-center">
+                    <button type="button" onClick={() => handleAddRowBelow(index)} className="p-1 rounded hover:bg-white/50 text-[#6b4f8a] transition-colors" title="Adicionar linha abaixo">
+                      <Plus className="h-4 w-4" />
+                    </button>
+                  </div>
+
+                  <div className="flex flex-col gap-2 md:hidden">
+                    <div className="flex items-center justify-between">
+                      <div className="flex gap-2 items-center flex-1 pr-2">
+                         <div className="w-20"><EditableCell value={item.time} saving={savingField === `${index}-time`} onSave={(v) => handleCellSave(index, "time", v)} placeholder="Horário" type="time" /></div>
+                         <div className="w-20"><EditableCell value={item.duration} saving={savingField === `${index}-duration`} onSave={(v) => handleCellSave(index, "duration", v)} placeholder="Tempo" type="duration" /></div>
+                      </div>
+                      <div className="flex gap-1">
+                        <button type="button" onClick={() => handleAddRowBelow(index)} className="p-1.5 rounded-md bg-white/50 text-[#6b4f8a]">
+                          <Plus className="h-4 w-4" />
                         </button>
-                        <button type="button" onClick={() => handleMoveRow(index, "down")} disabled={index === (selectedProgram.program_items || []).length - 1} className="p-0.5 rounded hover:bg-white/60 disabled:opacity-30 disabled:cursor-not-allowed">
-                          <ChevronDown className="h-3.5 w-3.5 text-gray-600" />
+                        <button type="button" onClick={() => handleMoveRow(index, "up")} disabled={index === 0} className="p-1.5 rounded-md bg-white/50 text-gray-600 disabled:opacity-30">
+                          <ChevronUp className="h-4 w-4" />
+                        </button>
+                        <button type="button" onClick={() => handleMoveRow(index, "down")} disabled={index === (selectedProgram.program_items || []).length - 1} className="p-1.5 rounded-md bg-white/50 text-gray-600 disabled:opacity-30">
+                          <ChevronDown className="h-4 w-4" />
+                        </button>
+                        <button type="button" onClick={() => handleDeleteRow(index)} className="p-1.5 rounded-md bg-white/50 text-destructive">
+                          <Trash2 className="h-4 w-4" />
                         </button>
                       </div>
-                    </td>
-                    <td className="px-1 py-1 text-center">
-                      <button type="button" onClick={() => handleDeleteRow(index)} className="text-destructive hover:text-destructive/80 p-1">
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                    </div>
+                  </div>
+
+                  <div className="hidden md:flex px-1 md:px-2 py-1 items-center">
+                    <EditableCell value={item.time} saving={savingField === `${index}-time`} onSave={(v) => handleCellSave(index, "time", v)} placeholder="Horário" type="time" />
+                  </div>
+                  <div className="hidden md:flex px-1 md:px-2 py-1 items-center">
+                    <EditableCell value={item.duration} saving={savingField === `${index}-duration`} onSave={(v) => handleCellSave(index, "duration", v)} placeholder="Tempo" type="duration" />
+                  </div>
+                  
+                  <div className="w-full md:w-auto md:px-2 py-1 flex items-center">
+                    <EditableCell value={item.activity} saving={savingField === `${index}-activity`} onSave={(v) => handleCellSave(index, "activity", v)} placeholder="Atividade" />
+                  </div>
+                  
+                  <div className="w-full md:w-auto md:px-2 py-1 flex items-center">
+                    <EditableCell value={item.responsible} saving={savingField === `${index}-responsible`} onSave={(v) => handleCellSave(index, "responsible", v)} placeholder="Responsável" />
+                  </div>
+
+                  <div className="hidden md:flex items-center justify-center gap-0.5">
+                    <button type="button" onClick={() => handleMoveRow(index, "up")} disabled={index === 0} className="p-0.5 rounded hover:bg-white/60 disabled:opacity-30 disabled:cursor-not-allowed">
+                      <ChevronUp className="h-3.5 w-3.5 text-gray-600" />
+                    </button>
+                    <button type="button" onClick={() => handleMoveRow(index, "down")} disabled={index === (selectedProgram.program_items || []).length - 1} className="p-0.5 rounded hover:bg-white/60 disabled:opacity-30 disabled:cursor-not-allowed">
+                      <ChevronDown className="h-3.5 w-3.5 text-gray-600" />
+                    </button>
+                  </div>
+                  <div className="hidden md:flex items-center justify-center">
+                    <button type="button" onClick={() => handleDeleteRow(index)} className="p-1 rounded hover:bg-white/50 text-destructive/70 hover:text-destructive transition-colors opacity-0 group-hover:opacity-100" title="Excluir linha">
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
             <button type="button" onClick={handleAddRow} className="w-full py-2 text-xs font-medium text-purple-700 hover:bg-purple-50 border-t border-border flex items-center justify-center gap-1 transition-colors">
               <Plus className="h-3.5 w-3.5" /> Adicionar linha
             </button>

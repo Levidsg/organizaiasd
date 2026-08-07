@@ -4,8 +4,6 @@ import { Inter } from 'next/font/google'
 import { Toaster } from '@/components/ui/sonner'
 
 import './globals.css'
-import { PhoneLoginProvider } from "@/components/phone-login-provider"
-
 const _inter = Inter({ subsets: ['latin'] })
 
 export const metadata: Metadata = {
@@ -21,10 +19,8 @@ export default function RootLayout({
   return (
     <html lang="pt-BR" suppressHydrationWarning>
       <body className="font-sans antialiased">
-        <PhoneLoginProvider>
-          {children}
-          <Toaster />
-        </PhoneLoginProvider>
+        {children}
+        <Toaster />
       </body>
     </html>
   )

@@ -176,14 +176,12 @@ export function AgendaView() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (!form.is_comissao && !form.department_id) {
+      toast.error("Selecione um departamento para o evento.");
+      return;
+    }
     const method = editingEvent ? "PUT" : "POST";
     const body = editingEvent ? { ...form, id: editingEvent.id } : form;
-    console.log(
-      "[v0] Submitting event with is_comissao:",
-      form.is_comissao,
-      "body:",
-      JSON.stringify(body),
-    );
 
     const res = await fetch("/api/events", {
       method,
@@ -240,13 +238,13 @@ export function AgendaView() {
 
         <Card>
           <CardHeader className="pb-4">
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
               <CardTitle className="text-lg text-card-foreground">
                 Eventos
               </CardTitle>
-              <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3">
+              <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
                 <Select value={selectedYear} onValueChange={setSelectedYear}>
-                  <SelectTrigger className="w-[120px]">
+                  <SelectTrigger className="w-[100px] flex-grow sm:flex-grow-0">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -260,7 +258,7 @@ export function AgendaView() {
                   </SelectContent>
                 </Select>
                 <Select value={selectedMonth} onValueChange={setSelectedMonth}>
-                  <SelectTrigger className="w-[180px]">
+                  <SelectTrigger className="w-[140px] flex-grow sm:flex-grow-0">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -272,7 +270,7 @@ export function AgendaView() {
                   </SelectContent>
                 </Select>
                 <Select value={selectedDept} onValueChange={setSelectedDept}>
-                  <SelectTrigger className="w-[200px]">
+                  <SelectTrigger className="w-full sm:w-[200px]">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -284,7 +282,7 @@ export function AgendaView() {
                     ))}
                   </SelectContent>
                 </Select>
-                <div className="flex items-center border rounded-md p-0.5 bg-muted/30">
+                <div className="flex items-center border rounded-md p-0.5 bg-muted/30 shrink-0">
                   <Button 
                     variant="ghost" 
                     size="sm" 
@@ -306,7 +304,7 @@ export function AgendaView() {
                 </div>
                 <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
                   <DialogTrigger asChild>
-                    <Button onClick={openCreate} size="sm">
+                    <Button onClick={openCreate} size="sm" className="w-full sm:w-auto">
                       <Plus className="h-4 w-4 mr-1" />
                       Novo Evento
                     </Button>
@@ -373,7 +371,7 @@ export function AgendaView() {
                         />
                       </div>
                       <div className="flex flex-col gap-2">
-                        <Label>Departamento</Label>
+                        <Label>Departamento <span className="text-destructive">*</span></Label>
                         <Select
                           value={form.department_id || undefined}
                           onValueChange={(v) =>
@@ -381,8 +379,8 @@ export function AgendaView() {
                           }
                           disabled={form.is_comissao}
                         >
-                          <SelectTrigger>
-                            <SelectValue placeholder="Selecione (opcional)" />
+                          <SelectTrigger className={!form.is_comissao && !form.department_id ? "border-destructive/50" : ""}>
+                            <SelectValue placeholder="Selecione o departamento" />
                           </SelectTrigger>
                           <SelectContent>
                             {departments?.map((d) => (
@@ -392,6 +390,9 @@ export function AgendaView() {
                             ))}
                           </SelectContent>
                         </Select>
+                        {!form.is_comissao && !form.department_id && (
+                          <p className="text-xs text-destructive">Obrigatório (a menos que seja Comissão)</p>
+                        )}
                       </div>
                       <button
                         type="button"
@@ -537,8 +538,9 @@ export function AgendaView() {
                           })}
                         </div>
                       ) : (
-                        <div className="rounded-lg border border-border overflow-hidden">
-                          <Table>
+                        <div className="rounded-lg border border-border overflow-hidden bg-card">
+                          <div className="hidden md:block">
+                            <Table>
                             <TableHeader>
                               <TableRow className="bg-muted/50">
                                 <TableHead className="w-[90px] text-foreground font-semibold">
@@ -642,7 +644,45 @@ export function AgendaView() {
                                 </TableRow>
                               ))}
                             </TableBody>
-                          </Table>
+                            </Table>
+                          </div>
+                          
+                          <div className="flex flex-col md:hidden">
+                            {groupedEvents[month].map((event) => (
+                              <div key={event.id} className={cn("p-4 border-b border-border flex flex-col gap-3 last:border-0", event.is_comissao ? "bg-red-500/10 border-l-4 border-l-red-500" : "bg-card")}>
+                                <div className="flex justify-between items-start gap-2">
+                                  <div className="flex flex-col gap-0.5">
+                                    <span className="font-bold text-base leading-tight">{event.activity}</span>
+                                    <span className="text-xs text-muted-foreground font-medium">
+                                      {new Date(event.event_date + "T12:00:00").toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })}
+                                      {event.event_time ? ` às ${event.event_time}` : ""}
+                                    </span>
+                                  </div>
+                                  <div className="flex items-center gap-1 shrink-0">
+                                    <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => openEdit(event)}>
+                                      <Pencil className="h-4 w-4" />
+                                    </Button>
+                                    <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive hover:text-destructive" onClick={() => handleDelete(event.id)}>
+                                      <Trash2 className="h-4 w-4" />
+                                    </Button>
+                                  </div>
+                                </div>
+                                
+                                <div>
+                                  {event.is_comissao ? (
+                                    <Badge variant="secondary" className="border bg-red-100 text-red-800 border-red-300 font-semibold text-xs">
+                                      Comissão
+                                    </Badge>
+                                  ) : event.departments ? (
+                                    <Badge variant="outline" style={{ backgroundColor: `${event.departments.color}15`, borderColor: `${event.departments.color}40` }} className="border text-foreground font-medium text-xs">
+                                      <span className="w-2 h-2 rounded-full mr-1.5 inline-block" style={{ backgroundColor: event.departments.color }} />
+                                      {event.departments.name}
+                                    </Badge>
+                                  ) : null}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
                         </div>
                       )}
                     </div>
