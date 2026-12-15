@@ -17,6 +17,10 @@ export async function GET(request: Request) {
     if (month && month !== "all") query = query.eq("month", parseInt(month))
     if (year && year !== "" && !isNaN(parseInt(year))) query = query.eq("year", parseInt(year))
     if (departmentId && departmentId !== "all") query = query.eq("department_id", departmentId)
+    // Comissões a partir de uma data (usado pelas notificações).
+    if (searchParams.get("comissao") === "1") query = query.eq("is_comissao", true)
+    const from = searchParams.get("from")
+    if (from && /^\d{4}-\d{2}-\d{2}$/.test(from)) query = query.gte("event_date", from)
 
     const { data, error } = await query
 

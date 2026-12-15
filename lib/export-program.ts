@@ -216,19 +216,7 @@ export async function renderProgramImage(opts: ExportOptions): Promise<Blob> {
   })
 }
 
-/** No celular abre o menu de compartilhar (WhatsApp etc.); no computador baixa o arquivo. */
-export async function shareOrDownload(blob: Blob, filename: string) {
-  const file = new File([blob], filename, { type: "image/png" })
-  const isTouch = typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches
-  if (isTouch && navigator.canShare?.({ files: [file] })) {
-    try {
-      await navigator.share({ files: [file] })
-      return "shared" as const
-    } catch (err) {
-      if ((err as Error)?.name === "AbortError") return "cancelled" as const
-      // Se o compartilhamento falhar, cai no download.
-    }
-  }
+export function downloadBlob(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob)
   const link = document.createElement("a")
   link.download = filename
@@ -237,7 +225,37 @@ export async function shareOrDownload(blob: Blob, filename: string) {
   link.click()
   link.remove()
   setTimeout(() => URL.revokeObjectURL(url), 10_000)
-  return "downloaded" as const
+}
+
+/** O aparelho consegue compartilhar arquivos de imagem (menu nativo com WhatsApp)? */
+export function canShareImages() {
+  if (typeof navigator === "undefined" || !navigator.canShare) return false
+  try {
+    const probe = new File([new Blob([""], { type: "image/png" })], "teste.png", { type: "image/png" })
+    return navigator.canShare({ files: [probe] })
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Abre o menu de compartilhar do celular com a imagem anexada (o WhatsApp aparece nele).
+ * Precisa ser chamado direto no clique, com a imagem já pronta (o Safari bloqueia se demorar).
+ * Sem suporte a arquivos: baixa a imagem e abre o WhatsApp para a pessoa anexar.
+ */
+export async function shareToWhatsApp(blob: Blob, filename: string, text: string) {
+  const file = new File([blob], filename, { type: "image/png" })
+  if (navigator.canShare?.({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file], text })
+      return "shared" as const
+    } catch (err) {
+      if ((err as Error)?.name === "AbortError") return "cancelled" as const
+    }
+  }
+  downloadBlob(blob, filename)
+  window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank", "noopener")
+  return "fallback" as const
 }
 
 export function exportFileName(type: string, date?: string) {

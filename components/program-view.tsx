@@ -2,13 +2,13 @@
 
 import { useCallback, useEffect, useRef, useState } from "react"
 import useSWR from "swr"
-import { ClipboardList, Download, Check, Loader2, Eraser, Plus, Trash2, ChevronUp, ChevronDown, Pencil } from "lucide-react"
+import { ClipboardList, Download, Share2, Check, Loader2, Eraser, Plus, Trash2, ChevronUp, ChevronDown, Pencil } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { cn } from "@/lib/utils"
 import { notifyChange } from "@/lib/realtime"
-import { exportFileName, renderProgramImage, shareOrDownload, type ExportSection } from "@/lib/export-program"
+import { canShareImages, downloadBlob, exportFileName, renderProgramImage, shareToWhatsApp, type ExportOptions } from "@/lib/export-program"
 import {
   cascadeTimes,
   diffItems,
@@ -385,6 +385,28 @@ function ProgramEditor({
   const { program, items } = editor
   const [clearing, setClearing] = useState(false)
   const [exporting, setExporting] = useState(false)
+  const [sharing, setSharing] = useState(false)
+  const [shareSupported, setShareSupported] = useState(false)
+  const shareBlobRef = useRef<{ key: string; blob: Blob } | null>(null)
+
+  useEffect(() => setShareSupported(canShareImages()), [])
+
+  // No celular, deixa a imagem pronta antes do clique em "WhatsApp":
+  // o menu de compartilhar só abre se for chamado imediatamente após o toque.
+  const shareKey = program ? JSON.stringify([program.title, program.program_date, program.leader, program.program_items]) : ""
+  useEffect(() => {
+    if (!shareSupported || !program) return
+    const timer = setTimeout(async () => {
+      try {
+        const blob = await renderProgramImage(buildExportOptions(program, config))
+        shareBlobRef.current = { key: shareKey, blob }
+      } catch {
+        shareBlobRef.current = null
+      }
+    }, 400)
+    return () => clearTimeout(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shareKey, shareSupported])
 
   if (editor.error) return <ErrorState />
   if (!program) return <LoadingState />
@@ -402,29 +424,33 @@ function ProgramEditor({
     setClearing(false)
   }
 
+  const fileName = exportFileName(config.type, config.showDate ? program.program_date : undefined)
+
   async function handleExport() {
     if (!program) return
     setExporting(true)
     try {
-      const exportSections: ExportSection[] = sections.map(({ section, rows }) => ({
-        label: section.label,
-        columnColor: section.theme.columnColor,
-        rowColors: section.theme.rowColors,
-        borderColor: section.theme.borderColor,
-        items: rows.map((r) => r.item),
-      }))
-      const blob = await renderProgramImage({
-        title,
-        subtitle: [config.showDate ? formatDate(program.program_date) : "", program.leader || ""],
-        headerColor: config.headerColor,
-        sections: exportSections,
-      })
-      const result = await shareOrDownload(blob, exportFileName(config.type, config.showDate ? program.program_date : undefined))
-      if (result === "downloaded") toast.success("Imagem exportada!")
+      downloadBlob(await renderProgramImage(buildExportOptions(program, config)), fileName)
+      toast.success("Imagem exportada!")
     } catch {
       toast.error("Erro ao exportar imagem")
     }
     setExporting(false)
+  }
+
+  async function handleShare() {
+    if (!program) return
+    setSharing(true)
+    try {
+      const cached = shareBlobRef.current
+      const blob = cached?.key === shareKey ? cached.blob : await renderProgramImage(buildExportOptions(program, config))
+      const text = [title, config.showDate ? formatDate(program.program_date) : ""].filter(Boolean).join(" - ")
+      const result = await shareToWhatsApp(blob, fileName, text)
+      if (result === "fallback") toast.info("Imagem baixada. Anexe-a na conversa do WhatsApp.")
+    } catch {
+      toast.error("Não foi possível compartilhar a imagem")
+    }
+    setSharing(false)
   }
 
   return (
@@ -444,6 +470,10 @@ function ProgramEditor({
           <Button onClick={handleExport} disabled={exporting} size="sm" className="gap-1.5">
             {exporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
             Exportar PNG
+          </Button>
+          <Button onClick={handleShare} disabled={sharing} size="sm" className="gap-1.5 md:hidden bg-[#25D366] hover:bg-[#1ebe5b] text-white">
+            {sharing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Share2 className="h-4 w-4" />}
+            WhatsApp
           </Button>
         </div>
       </div>
@@ -512,6 +542,22 @@ function ProgramEditor({
       </div>
     </div>
   )
+}
+
+function buildExportOptions(program: Program, config: TabConfig): ExportOptions {
+  const items = program.program_items || []
+  return {
+    title: config.fixedTitle ?? program.title,
+    subtitle: [config.showDate ? formatDate(program.program_date) : "", program.leader || ""],
+    headerColor: config.headerColor,
+    sections: config.sections.map((section) => ({
+      label: section.label,
+      columnColor: section.theme.columnColor,
+      rowColors: section.theme.rowColors,
+      borderColor: section.theme.borderColor,
+      items: items.filter(section.match),
+    })),
+  }
 }
 
 function ColumnHeader({ label, theme, canMove, mobileTitle }: { label: string; theme: SectionTheme; canMove: boolean; mobileTitle?: string }) {

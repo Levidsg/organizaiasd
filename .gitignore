@@ -10,3 +10,6 @@ node_modules/
 .DS_Store
 .vercel
 *.tsbuildinfo
+
+# Gerado localmente pelo pnpm (configuração de build scripts da máquina)
+pnpm-workspace.yaml

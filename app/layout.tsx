@@ -3,6 +3,7 @@ import type { Metadata, Viewport } from "next"
 import { Inter } from "next/font/google"
 import { Toaster } from "@/components/ui/sonner"
 import { RealtimeSync } from "@/components/realtime-sync"
+import { ComissaoNotifier } from "@/components/comissao-notifier"
 import { SplashScreen, splashScript } from "@/components/splash-screen"
 
 import "./globals.css"
@@ -32,6 +33,7 @@ export default function RootLayout({
         <SplashScreen />
         {children}
         <RealtimeSync />
+        <ComissaoNotifier />
         <Toaster />
       </body>
     </html>
