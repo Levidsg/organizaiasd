@@ -240,22 +240,19 @@ export function canShareImages() {
 
 /**
  * Abre o menu de compartilhar do celular com a imagem anexada (o WhatsApp aparece nele).
- * Precisa ser chamado direto no clique, com a imagem já pronta (o Safari bloqueia se demorar).
- * Sem suporte a arquivos: baixa a imagem e abre o WhatsApp para a pessoa anexar.
+ * Precisa ser chamado direto no toque, com a imagem já pronta (o Safari bloqueia se demorar).
+ * Envia só o arquivo: no iPhone, mandar texto junto faz o WhatsApp descartar a imagem.
+ * Só funciona em HTTPS (no http://IP-da-rede o navegador não oferece o compartilhamento).
  */
-export async function shareToWhatsApp(blob: Blob, filename: string, text: string) {
+export async function shareImage(blob: Blob, filename: string) {
   const file = new File([blob], filename, { type: "image/png" })
-  if (navigator.canShare?.({ files: [file] })) {
-    try {
-      await navigator.share({ files: [file], text })
-      return "shared" as const
-    } catch (err) {
-      if ((err as Error)?.name === "AbortError") return "cancelled" as const
-    }
+  if (!navigator.canShare?.({ files: [file] })) return "unsupported" as const
+  try {
+    await navigator.share({ files: [file] })
+    return "shared" as const
+  } catch (err) {
+    return (err as Error)?.name === "AbortError" ? ("cancelled" as const) : ("error" as const)
   }
-  downloadBlob(blob, filename)
-  window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank", "noopener")
-  return "fallback" as const
 }
 
 export function exportFileName(type: string, date?: string) {

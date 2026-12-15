@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { cn } from "@/lib/utils"
 import { notifyChange } from "@/lib/realtime"
-import { canShareImages, downloadBlob, exportFileName, renderProgramImage, shareToWhatsApp, type ExportOptions } from "@/lib/export-program"
+import { canShareImages, downloadBlob, exportFileName, renderProgramImage, shareImage, type ExportOptions } from "@/lib/export-program"
 import {
   cascadeTimes,
   diffItems,
@@ -444,9 +444,15 @@ function ProgramEditor({
     try {
       const cached = shareBlobRef.current
       const blob = cached?.key === shareKey ? cached.blob : await renderProgramImage(buildExportOptions(program, config))
-      const text = [title, config.showDate ? formatDate(program.program_date) : ""].filter(Boolean).join(" - ")
-      const result = await shareToWhatsApp(blob, fileName, text)
-      if (result === "fallback") toast.info("Imagem baixada. Anexe-a na conversa do WhatsApp.")
+      const result = await shareImage(blob, fileName)
+      if (result === "unsupported" || result === "error") {
+        downloadBlob(blob, fileName)
+        toast.info(
+          result === "unsupported" && !window.isSecureContext
+            ? "Compartilhar só funciona no site publicado (https). A imagem foi baixada."
+            : "Não deu para abrir o compartilhamento. A imagem foi baixada para você anexar no WhatsApp.",
+        )
+      }
     } catch {
       toast.error("Não foi possível compartilhar a imagem")
     }
