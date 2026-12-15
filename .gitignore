@@ -11,5 +11,3 @@ node_modules/
 .vercel
 *.tsbuildinfo
 
-# Gerado localmente pelo pnpm (configuração de build scripts da máquina)
-pnpm-workspace.yaml
