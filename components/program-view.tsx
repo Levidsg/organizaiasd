@@ -1,79 +1,166 @@
 "use client"
 
-import { useState, useEffect, useRef, useCallback } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import useSWR from "swr"
-import { ClipboardList, Download, Pencil, Check, Loader2, Eraser, Plus, Trash2, ChevronUp, ChevronDown } from "lucide-react"
+import { ClipboardList, Download, Check, Loader2, Eraser, Plus, Trash2, ChevronUp, ChevronDown, Pencil } from "lucide-react"
+import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { Card, CardContent } from "@/components/ui/card"
-import { toast } from "sonner"
+import { cn } from "@/lib/utils"
+import { notifyChange } from "@/lib/realtime"
+import { exportFileName, renderProgramImage, shareOrDownload, type ExportSection } from "@/lib/export-program"
+import {
+  cascadeTimes,
+  diffItems,
+  ESCOLA_SABATINA,
+  formatDate,
+  formatDurationInput,
+  formatTimeInput,
+  calcNextTime,
+  normalizeTime,
+  withSortOrder,
+  type ItemField,
+  type Program,
+  type ProgramItem,
+  type ProgramListItem,
+} from "@/lib/program-utils"
 
-import { ProgramHistory } from "@/components/program-history"
-
-const fetcher = (url: string) => fetch(url).then((r) => r.json())
-
-function formatTimeInput(raw: string): string {
-  if (!raw) return ""
-  
-  if (raw.includes(":")) {
-    const parts = raw.split(":")
-    const cleanH = parts[0].replace(/\D/g, "").slice(0, 2)
-    const cleanM = parts.slice(1).join("").replace(/\D/g, "").slice(0, 2)
-    return `${cleanH}:${cleanM}`
-  }
-
-  const digits = raw.replace(/\D/g, "").slice(0, 4)
-  if (digits.length <= 2) return digits
-  if (digits.length === 3) return digits.slice(0, 1) + ":" + digits.slice(1)
-  return digits.slice(0, 2) + ":" + digits.slice(2)
+const fetcher = async (url: string) => {
+  const res = await fetch(url)
+  if (!res.ok) throw new Error(`Erro ${res.status}`)
+  return res.json()
 }
 
-function formatDurationInput(raw: string): string {
-  if (!raw) return ""
-  const digits = raw.replace(/\D/g, "")
-  if (!digits) return ""
-  return digits + " min"
+/* ══════════════════════════════════
+   Configuração visual de cada aba
+   ══════════════════════════════════ */
+
+interface SectionTheme {
+  columnColor: string
+  rowColors: [string, string]
+  borderColor: string
+  accent: string
 }
 
-function calcNextTime(time: string, duration: string): string {
-  const timeMatch = time.match(/^(\d{1,2})[h:](\d{2})$/)
-  if (!timeMatch) return ""
-  const hours = parseInt(timeMatch[1], 10)
-  const mins = parseInt(timeMatch[2], 10)
-  const durMins = parseInt(duration.replace(/\D/g, ""), 10)
-  if (isNaN(durMins)) return ""
-  const totalMins = hours * 60 + mins + durMins
-  const newH = Math.floor(totalMins / 60) % 24
-  const newM = totalMins % 60
-  return `${String(newH).padStart(2, "0")}:${String(newM).padStart(2, "0")}`
+interface SectionConfig {
+  key: string
+  label: string // título da coluna de atividade
+  match: (item: ProgramItem) => boolean
+  defaultSection: string
+  theme: SectionTheme
+  mobileTitle?: string
 }
 
-interface ProgramItem {
-  id?: string
-  section: string
-  time: string
-  duration: string
-  activity: string
-  responsible: string
-  sort_order: number
+interface TabConfig {
+  type: "sabado" | "domingo" | "quarta" | "especial"
+  headerColor: string
+  /** null = usa o título do programa; string = título fixo */
+  fixedTitle: string | null
+  titleEditable: boolean
+  showDate: boolean
+  leaderPlaceholder: string
+  canMove: boolean
+  centeredResponsible: boolean
+  hint: string
+  sections: SectionConfig[]
 }
 
-interface Program {
-  id: string
-  title: string
-  program_date: string
-  leader: string
-  program_type: string
-  program_items: ProgramItem[]
+const all = () => true
+
+const TAB_CONFIGS: Record<TabConfig["type"], TabConfig> = {
+  sabado: {
+    type: "sabado",
+    headerColor: "#2c3e6b",
+    fixedTitle: null,
+    titleEditable: false,
+    showDate: true,
+    leaderPlaceholder: "Definir dirigentes",
+    canMove: false,
+    centeredResponsible: true,
+    hint: "Toque nos campos para editar. Ao mudar horário ou tempo, os horários seguintes se ajustam.",
+    sections: [
+      {
+        key: "culto",
+        label: "Atividade",
+        match: (i) => i.section !== ESCOLA_SABATINA,
+        defaultSection: "Culto Divino",
+        theme: { columnColor: "#3b5998", rowColors: ["#dce3f0", "#e8eef6"], borderColor: "#c5d0e0", accent: "#3b5998" },
+      },
+      {
+        key: "escola",
+        label: ESCOLA_SABATINA,
+        match: (i) => i.section === ESCOLA_SABATINA,
+        defaultSection: ESCOLA_SABATINA,
+        mobileTitle: ESCOLA_SABATINA,
+        theme: { columnColor: "#5a7a3a", rowColors: ["#d6e4c8", "#e4eeda"], borderColor: "#b8ccaa", accent: "#5a7a3a" },
+      },
+    ],
+  },
+  domingo: {
+    type: "domingo",
+    headerColor: "#5b7fa5",
+    fixedTitle: "Programa Domingo",
+    titleEditable: false,
+    showDate: true,
+    leaderPlaceholder: "Definir dirigentes",
+    canMove: false,
+    centeredResponsible: false,
+    hint: "Todos os campos são editáveis. Limpar afeta somente responsáveis.",
+    sections: [
+      {
+        key: "main",
+        label: "Atividade",
+        match: all,
+        defaultSection: "Domingo",
+        theme: { columnColor: "#7a9cc6", rowColors: ["#dce8f4", "#e8f0f8"], borderColor: "#b8ccdd", accent: "#5b7fa5" },
+      },
+    ],
+  },
+  quarta: {
+    type: "quarta",
+    headerColor: "#3a6b4f",
+    fixedTitle: "Programa de Quarta-feira",
+    titleEditable: false,
+    showDate: false,
+    leaderPlaceholder: "Definir dirigentes",
+    canMove: true,
+    centeredResponsible: false,
+    hint: "Todos os campos são editáveis. Limpar afeta somente responsáveis.",
+    sections: [
+      {
+        key: "main",
+        label: "Atividade",
+        match: all,
+        defaultSection: "Quarta",
+        theme: { columnColor: "#4d8a65", rowColors: ["#d4e8dc", "#e2f0e8"], borderColor: "#a8ccb8", accent: "#3a6b4f" },
+      },
+    ],
+  },
+  especial: {
+    type: "especial",
+    headerColor: "#6b4f8a",
+    fixedTitle: null,
+    titleEditable: true,
+    showDate: true,
+    leaderPlaceholder: "Dirigente",
+    canMove: true,
+    centeredResponsible: false,
+    hint: "Todos os campos são editáveis. Use as setas para reordenar.",
+    sections: [
+      {
+        key: "main",
+        label: "Atividade",
+        match: all,
+        defaultSection: "Especial",
+        theme: { columnColor: "#8a65a8", rowColors: ["#e8dff0", "#f0eaf6"], borderColor: "#c4b8d4", accent: "#6b4f8a" },
+      },
+    ],
+  },
 }
 
-interface ProgramListItem {
-  id: string
-  title: string
-  program_date: string
-  leader: string
-  program_type: string
-}
+// Classes literais (o Tailwind precisa enxergar as strings completas).
+const GRID_BASIC = "md:grid md:grid-cols-[36px_88px_88px_minmax(0,1fr)_minmax(0,260px)_36px] lg:grid-cols-[40px_100px_100px_minmax(0,1fr)_minmax(0,300px)_40px]"
+const GRID_MOVE = "md:grid md:grid-cols-[36px_88px_88px_minmax(0,1fr)_minmax(0,260px)_72px] lg:grid-cols-[40px_100px_100px_minmax(0,1fr)_minmax(0,300px)_80px]"
 
 type TabType = "sabado" | "domingo" | "quarta" | "especiais"
 
@@ -85,7 +172,7 @@ const TAB_LABELS: Record<TabType, string> = {
 }
 
 /* ══════════════════════════════════
-   Main Component with Tabs
+   Componente principal (abas)
    ══════════════════════════════════ */
 export function ProgramView() {
   const [activeTab, setActiveTab] = useState<TabType>("sabado")
@@ -98,26 +185,26 @@ export function ProgramView() {
           Programa do Culto
         </h1>
 
-        {/* Tab navigation */}
-        <div className="flex border-b border-border overflow-x-auto">
-          {(["sabado", "domingo", "quarta", "especiais"] as TabType[]).map((tab) => (
+        <div className="flex border-b border-border overflow-x-auto" role="tablist">
+          {(Object.keys(TAB_LABELS) as TabType[]).map((tab) => (
             <button
               key={tab}
+              role="tab"
+              aria-selected={activeTab === tab}
               onClick={() => setActiveTab(tab)}
-              className={`px-5 py-2.5 text-sm font-semibold transition-colors relative capitalize whitespace-nowrap ${
-                activeTab === tab
-                  ? "text-primary border-b-2 border-primary -mb-px"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
+              className={cn(
+                "px-5 py-2.5 text-sm font-semibold transition-colors relative whitespace-nowrap",
+                activeTab === tab ? "text-primary border-b-2 border-primary -mb-px" : "text-muted-foreground hover:text-foreground",
+              )}
             >
               {TAB_LABELS[tab]}
             </button>
           ))}
         </div>
 
-        {activeTab === "sabado" && <SabadoTab />}
-        {activeTab === "domingo" && <DomingoTab />}
-        {activeTab === "quarta" && <QuartaTab />}
+        {activeTab === "sabado" && <StandardTab config={TAB_CONFIGS.sabado} showSelector />}
+        {activeTab === "domingo" && <StandardTab config={TAB_CONFIGS.domingo} showSelector />}
+        {activeTab === "quarta" && <StandardTab config={TAB_CONFIGS.quarta} showSelector={false} />}
         {activeTab === "especiais" && <EspeciaisTab />}
       </div>
     </div>
@@ -125,1088 +212,471 @@ export function ProgramView() {
 }
 
 /* ══════════════════════════════════
-   SABADO - only responsible editable
+   Sábado / Domingo / Quarta
    ══════════════════════════════════ */
-function SabadoTab() {
-  const { data: programs } = useSWR<ProgramListItem[]>("/api/programs?program_type=sabado", fetcher)
-  const [selectedProgramId, setSelectedProgramId] = useState<string>("")
-  const tableRef = useRef<HTMLDivElement>(null)
-  const [exporting, setExporting] = useState(false)
+function StandardTab({ config, showSelector }: { config: TabConfig; showSelector: boolean }) {
+  const { data: programs, error } = useSWR<ProgramListItem[]>(`/api/programs?program_type=${config.type}`, fetcher)
+  const [selectedId, setSelectedId] = useState("")
 
   useEffect(() => {
-    if (programs && programs.length > 0 && !selectedProgramId) {
-      setSelectedProgramId(programs[0].id)
-    }
-  }, [programs, selectedProgramId])
+    if (programs?.length && !programs.some((p) => p.id === selectedId)) setSelectedId(programs[0].id)
+  }, [programs, selectedId])
 
-  const { data: selectedProgram, mutate } = useSWR<Program>(
-    selectedProgramId ? `/api/programs?id=${selectedProgramId}` : null,
-    fetcher,
-  )
-
-  const [editingLeader, setEditingLeader] = useState(false)
-  const [leaderValue, setLeaderValue] = useState("")
-  const [editingDate, setEditingDate] = useState(false)
-  const [dateValue, setDateValue] = useState("")
-  const [savingField, setSavingField] = useState("")
-  const [clearing, setClearing] = useState(false)
-  useEffect(() => {
-    if (selectedProgram) {
-      setLeaderValue(selectedProgram.leader || "")
-      setDateValue(selectedProgram.program_date || "")
-    }
-  }, [selectedProgram])
-
-  const saveProgram = useCallback(
-    async (updates: Partial<Program> & { items?: ProgramItem[] }) => {
-      if (!selectedProgram) return false
-      const res = await fetch("/api/programs", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          id: selectedProgram.id,
-          title: updates.title ?? selectedProgram.title,
-          program_date: updates.program_date ?? selectedProgram.program_date,
-          leader: updates.leader ?? selectedProgram.leader,
-          items: updates.items ?? selectedProgram.program_items,
-        }),
-      })
-      if (res.ok) { await mutate(); return true }
-      return false
-    },
-    [selectedProgram, mutate],
-  )
-
-  const handleCellSave = useCallback(
-    async (itemId: string, field: string, value: string) => {
-      if (!selectedProgram) return
-      setSavingField(`${itemId}-${field}`)
-      const targetItem = selectedProgram.program_items.find(i => i.id === itemId)
-      const updatedItems = selectedProgram.program_items.map((item) =>
-        item.id === itemId ? { ...item, [field]: value } : item,
-      )
-      const ok = await saveProgram({ items: updatedItems })
-      setSavingField("")
-      if (ok) {
-        toast.success("Salvo!")
-        const fTranslated = { time: "o horário", duration: "o tempo", activity: "a atividade", responsible: "o responsável" }[field] || field
-      }
-    },
-    [selectedProgram, saveProgram],
-  )
-
-  async function handleAddRowBelow(itemId: string, section: string) {
-    if (!selectedProgram) return
-    const items = [...selectedProgram.program_items]
-    const idx = items.findIndex(i => i.id === itemId)
-    if (idx === -1) return
-    
-    const currentItem = items[idx]
-    const nextTime = calcNextTime(currentItem.time || "", currentItem.duration || "")
-    
-    const newItem: ProgramItem = {
-      section: section,
-      time: nextTime,
-      duration: "",
-      activity: "",
-      responsible: "",
-      sort_order: 0
-    }
-    
-    items.splice(idx + 1, 0, newItem)
-    const reordered = items.map((item, i) => ({ ...item, sort_order: i }))
-    
-    const ok = await saveProgram({ items: reordered })
-    if (ok) toast.success("Linha adicionada!")
-  }
-
-  async function handleDeleteRow(itemId: string) {
-    if (!selectedProgram) return
-    if (!window.confirm("Deseja excluir esta linha?")) return
-    const updatedItems = selectedProgram.program_items.filter(i => i.id !== itemId).map((item, i) => ({ ...item, sort_order: i }))
-    const ok = await saveProgram({ items: updatedItems })
-    if (ok) toast.success("Linha removida!")
-  }
-
-  async function handleLeaderSave() {
-    setSavingField("leader")
-    const ok = await saveProgram({ leader: leaderValue })
-    setSavingField("")
-    if (ok) {
-      toast.success("Dirigente salvo!")
-      setEditingLeader(false) 
-    }
-  }
-
-  async function handleDateSave() {
-    setSavingField("date")
-    const ok = await saveProgram({ program_date: dateValue })
-    setSavingField("")
-    if (ok) {
-      toast.success("Data salva!")
-      setEditingDate(false) 
-    }
-  }
-
-  async function handleClearAll() {
-    if (!selectedProgram) return
-    if (!window.confirm("Limpar todos os campos de responsáveis?")) return
-    setClearing(true)
-    const clearedItems = selectedProgram.program_items.map((item) => ({ ...item, responsible: "" }))
-    const ok = await saveProgram({ items: clearedItems })
-    setClearing(false)
-    if (ok) {
-      toast.success("Responsáveis limpos!")
-    }
-  }
-
-  async function handleExportPNG() {
-    if (!tableRef.current) return
-    setExporting(true)
-    try {
-      const html2canvas = (await import("html2canvas")).default
-      const canvas = await html2canvas(tableRef.current, { scale: 2, backgroundColor: "#ffffff", useCORS: true, windowWidth: 900 })
-      const link = document.createElement("a")
-      link.download = `programa-sabado-${selectedProgram?.program_date || "culto"}.png`
-      link.href = canvas.toDataURL("image/png")
-      link.click()
-      toast.success("Imagem exportada!")
-    } catch { toast.error("Erro ao exportar imagem") }
-    setExporting(false)
-  }
-
-  const cultoItems: ProgramItem[] = []
-  const escolaItems: ProgramItem[] = []
-  if (selectedProgram?.program_items) {
-    for (const item of selectedProgram.program_items) {
-      if (item.section === "Escola Sabatina") escolaItems.push(item)
-      else cultoItems.push(item)
-    }
-  }
-
-  if (!selectedProgram) {
-    return <LoadingState />
-  }
+  if (error) return <ErrorState />
+  if (!programs) return <LoadingState />
+  if (programs.length === 0) return <EmptyState text="Nenhum programa cadastrado." />
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <p className="text-xs md:text-sm text-muted-foreground">Toque nos campos para editar responsáveis, dirigente e data</p>
-        <div className="flex gap-2 self-start sm:self-auto flex-wrap">
-          <ClearButton clearing={clearing} onClick={handleClearAll} />
-          <ExportButton exporting={exporting} onClick={handleExportPNG} />
-        </div>
-      </div>
-
-      {programs && programs.length > 1 && (
-        <ProgramSelector programs={programs} selectedId={selectedProgramId} onSelect={setSelectedProgramId} />
+      {showSelector && programs.length > 1 && (
+        <ProgramSelector programs={programs} selectedId={selectedId} onSelect={setSelectedId} />
       )}
-
-      <div ref={tableRef} className="w-full rounded-lg border border-border shadow-sm bg-card overflow-hidden">
-        {/* CABEÇALHO GLOBAL */}
-        <div className="w-full px-3 py-3 text-center text-sm md:text-base font-bold uppercase tracking-wide" style={{ backgroundColor: "#2c3e6b", color: "#ffffff" }}>
-          <HeaderEditable
-            title={selectedProgram.title}
-            date={selectedProgram.program_date}
-            leader={selectedProgram.leader}
-            editingDate={editingDate}
-            editingLeader={editingLeader}
-            dateValue={dateValue}
-            leaderValue={leaderValue}
-            savingField={savingField}
-            setEditingDate={setEditingDate}
-            setEditingLeader={setEditingLeader}
-            setDateValue={setDateValue}
-            setLeaderValue={setLeaderValue}
-            handleDateSave={handleDateSave}
-            handleLeaderSave={handleLeaderSave}
-          />
-        </div>
-
-        {/* CULTO */}
-        <div className="hidden md:grid grid-cols-[40px_80px_80px_1fr_250px_40px] lg:grid-cols-[40px_100px_100px_1fr_300px_40px]" style={{ backgroundColor: "#3b5998" }}>
-          <div></div>
-          <div className="px-3 py-2 text-left text-xs font-bold uppercase tracking-wider text-white">Horário</div>
-          <div className="px-3 py-2 text-left text-xs font-bold uppercase tracking-wider text-white">Tempo</div>
-          <div className="px-3 py-2 text-left text-xs font-bold uppercase tracking-wider text-white">Atividade</div>
-          <div className="px-3 py-2 text-left text-xs font-bold uppercase tracking-wider text-white">Responsável</div>
-          <div></div>
-        </div>
-
-        <div className="flex flex-col">
-          {cultoItems.map((item, index) => (
-            <div 
-              key={item.id || `culto-${index}`} 
-              className="flex flex-col md:grid md:grid-cols-[40px_80px_80px_1fr_250px_40px] lg:grid-cols-[40px_100px_100px_1fr_300px_40px] border-b border-[#c5d0e0] p-3 md:p-0 gap-2 md:gap-0 relative group"
-              style={{ backgroundColor: index % 2 === 0 ? "#dce3f0" : "#e8eef6" }}
-            >
-              <div className="hidden md:flex items-center justify-center">
-                <button type="button" onClick={() => handleAddRowBelow(item.id!, "Culto")} className="p-1 rounded hover:bg-white/50 text-[#3b5998] transition-colors" title="Adicionar linha abaixo">
-                  <Plus className="h-4 w-4" />
-                </button>
-              </div>
-
-              {/* Mobile Content */}
-              <div className="flex items-center justify-between md:hidden">
-                <div className="flex gap-2 items-center flex-1 pr-2">
-                  <div className="w-20"><EditableCell value={item.time} saving={savingField === `${item.id}-time`} onSave={(v) => handleCellSave(item.id!, "time", v)} placeholder="Horário" type="time" /></div>
-                  <div className="w-20"><EditableCell value={item.duration} saving={savingField === `${item.id}-duration`} onSave={(v) => handleCellSave(item.id!, "duration", v)} placeholder="Tempo" type="duration" /></div>
-                </div>
-                <div className="flex gap-1">
-                  <button type="button" onClick={() => handleAddRowBelow(item.id!, "Culto")} className="p-1.5 rounded-md bg-white/50 text-[#3b5998]">
-                    <Plus className="h-4 w-4" />
-                  </button>
-                  <button type="button" onClick={() => handleDeleteRow(item.id!)} className="p-1.5 rounded-md bg-white/50 text-destructive">
-                    <Trash2 className="h-4 w-4" />
-                  </button>
-                </div>
-              </div>
-
-              <div className="hidden md:flex px-1 md:px-2 py-1 items-center">
-                <EditableCell value={item.time} saving={savingField === `${item.id}-time`} onSave={(v) => handleCellSave(item.id!, "time", v)} placeholder="Horário" type="time" />
-              </div>
-              <div className="hidden md:flex px-1 md:px-2 py-1 items-center">
-                <EditableCell value={item.duration} saving={savingField === `${item.id}-duration`} onSave={(v) => handleCellSave(item.id!, "duration", v)} placeholder="Tempo" type="duration" />
-              </div>
-              
-              <div className="w-full md:w-auto md:px-2 py-1 flex items-center">
-                <EditableCell value={item.activity} saving={savingField === `${item.id}-activity`} onSave={(v) => handleCellSave(item.id!, "activity", v)} placeholder="Atividade" />
-              </div>
-              
-              <div className="w-full md:w-auto md:px-2 py-1 flex items-center">
-                <ResponsibleCell item={item} saving={savingField === `${item.id}-responsible`} onSave={(id, v) => handleCellSave(id, "responsible", v)} colorScheme="blue" />
-              </div>
-
-              <div className="hidden md:flex items-center justify-center">
-                <button type="button" onClick={() => handleDeleteRow(item.id!)} className="p-1 rounded hover:bg-white/50 text-destructive/70 hover:text-destructive transition-colors opacity-0 group-hover:opacity-100" title="Excluir linha">
-                  <Trash2 className="h-4 w-4" />
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
-
-        {/* ESCOLA SABATINA */}
-        <div className="w-full px-3 py-2 text-left text-xs font-bold uppercase tracking-wider mt-4 md:mt-0 md:grid md:grid-cols-[40px_80px_80px_1fr_250px_40px] lg:grid-cols-[40px_100px_100px_1fr_300px_40px] hidden" style={{ backgroundColor: "#5a7a3a", color: "#ffffff" }}>
-          <div></div>
-          <div>Horário</div>
-          <div>Tempo</div>
-          <div>Escola Sabatina</div>
-          <div>Responsável</div>
-          <div></div>
-        </div>
-        <div className="md:hidden w-full px-3 py-2 text-center text-xs font-bold uppercase tracking-wider mt-4" style={{ backgroundColor: "#5a7a3a", color: "#ffffff" }}>
-          ESCOLA SABATINA
-        </div>
-
-        <div className="flex flex-col">
-          {escolaItems.map((item, index) => (
-            <div 
-              key={item.id || `escola-${index}`} 
-              className="flex flex-col md:grid md:grid-cols-[40px_80px_80px_1fr_250px_40px] lg:grid-cols-[40px_100px_100px_1fr_300px_40px] border-b border-[#b8ccaa] p-3 md:p-0 gap-2 md:gap-0 relative group"
-              style={{ backgroundColor: index % 2 === 0 ? "#d6e4c8" : "#e4eeda" }}
-            >
-              <div className="hidden md:flex items-center justify-center">
-                <button type="button" onClick={() => handleAddRowBelow(item.id!, "Escola Sabatina")} className="p-1 rounded hover:bg-white/50 text-[#5a7a3a] transition-colors" title="Adicionar linha abaixo">
-                  <Plus className="h-4 w-4" />
-                </button>
-              </div>
-
-              {/* Mobile Content */}
-              <div className="flex items-center justify-between md:hidden">
-                <div className="flex gap-2 items-center flex-1 pr-2">
-                  <div className="w-20"><EditableCell value={item.time} saving={savingField === `${item.id}-time`} onSave={(v) => handleCellSave(item.id!, "time", v)} placeholder="Horário" type="time" /></div>
-                  <div className="w-20"><EditableCell value={item.duration} saving={savingField === `${item.id}-duration`} onSave={(v) => handleCellSave(item.id!, "duration", v)} placeholder="Tempo" type="duration" /></div>
-                </div>
-                <div className="flex gap-1">
-                  <button type="button" onClick={() => handleAddRowBelow(item.id!, "Escola Sabatina")} className="p-1.5 rounded-md bg-white/50 text-[#5a7a3a]">
-                    <Plus className="h-4 w-4" />
-                  </button>
-                  <button type="button" onClick={() => handleDeleteRow(item.id!)} className="p-1.5 rounded-md bg-white/50 text-destructive">
-                    <Trash2 className="h-4 w-4" />
-                  </button>
-                </div>
-              </div>
-
-              <div className="hidden md:flex px-1 md:px-2 py-1 items-center">
-                <EditableCell value={item.time} saving={savingField === `${item.id}-time`} onSave={(v) => handleCellSave(item.id!, "time", v)} placeholder="Horário" type="time" />
-              </div>
-              <div className="hidden md:flex px-1 md:px-2 py-1 items-center">
-                <EditableCell value={item.duration} saving={savingField === `${item.id}-duration`} onSave={(v) => handleCellSave(item.id!, "duration", v)} placeholder="Tempo" type="duration" />
-              </div>
-              
-              <div className="w-full md:w-auto md:px-2 py-1 flex items-center">
-                <EditableCell value={item.activity} saving={savingField === `${item.id}-activity`} onSave={(v) => handleCellSave(item.id!, "activity", v)} placeholder="Atividade" />
-              </div>
-              
-              <div className="w-full md:w-auto md:px-2 py-1 flex items-center">
-                <ResponsibleCell item={item} saving={savingField === `${item.id}-responsible`} onSave={(id, v) => handleCellSave(id, "responsible", v)} colorScheme="green" />
-              </div>
-
-              <div className="hidden md:flex items-center justify-center">
-                <button type="button" onClick={() => handleDeleteRow(item.id!)} className="p-1 rounded hover:bg-white/50 text-destructive/70 hover:text-destructive transition-colors opacity-0 group-hover:opacity-100" title="Excluir linha">
-                  <Trash2 className="h-4 w-4" />
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
+      {selectedId && <ProgramEditor programId={selectedId} config={config} />}
     </div>
   )
 }
 
 /* ══════════════════════════════════
-   DOMINGO - all fields editable, clear only responsavel
+   Hook com todas as operações de um programa
    ══════════════════════════════════ */
-function DomingoTab() {
-  const { data: programs } = useSWR<ProgramListItem[]>("/api/programs?program_type=domingo", fetcher)
-  const [selectedProgramId, setSelectedProgramId] = useState<string>("")
-  const tableRef = useRef<HTMLDivElement>(null)
-  const [exporting, setExporting] = useState(false)
+function useProgramEditor(programId: string | null) {
+  const key = programId ? `/api/programs?id=${programId}` : null
+  const { data: program, error, mutate } = useSWR<Program>(key, fetcher)
+  const programRef = useRef(program)
+  programRef.current = program
 
-  useEffect(() => {
-    if (programs && programs.length > 0 && !selectedProgramId) {
-      setSelectedProgramId(programs[0].id)
-    }
-  }, [programs, selectedProgramId])
+  /** Salva uma nova versão da lista de linhas enviando só a diferença. */
+  const commitItems = useCallback(
+    async (nextItems: ProgramItem[], successMessage?: string) => {
+      const current = programRef.current
+      if (!current) return false
+      const normalized = withSortOrder(nextItems)
+      const diff = diffItems(current.program_items || [], normalized)
+      if (!diff.updates.length && !diff.inserts.length && !diff.deletes.length) return true
 
-  const { data: selectedProgram, mutate } = useSWR<Program>(
-    selectedProgramId ? `/api/programs?id=${selectedProgramId}` : null,
-    fetcher,
-  )
+      // Atualização otimista: a tela muda na hora.
+      await mutate({ ...current, program_items: normalized }, { revalidate: false })
 
-  const [editingLeader, setEditingLeader] = useState(false)
-  const [leaderValue, setLeaderValue] = useState("")
-  const [editingDate, setEditingDate] = useState(false)
-  const [dateValue, setDateValue] = useState("")
-  const [savingField, setSavingField] = useState("")
-  const [clearing, setClearing] = useState(false)
-  useEffect(() => {
-    if (selectedProgram) {
-      setLeaderValue(selectedProgram.leader || "")
-      setDateValue(selectedProgram.program_date || "")
-    }
-  }, [selectedProgram])
-
-  const saveProgram = useCallback(
-    async (updates: Partial<Program> & { items?: ProgramItem[] }) => {
-      if (!selectedProgram) return false
-      const res = await fetch("/api/programs", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          id: selectedProgram.id,
-          title: updates.title ?? selectedProgram.title,
-          program_date: updates.program_date ?? selectedProgram.program_date,
-          leader: updates.leader ?? selectedProgram.leader,
-          items: updates.items ?? selectedProgram.program_items,
-        }),
-      })
-      if (res.ok) { await mutate(); return true }
-      return false
-    },
-    [selectedProgram, mutate],
-  )
-
-  const handleCellSave = useCallback(
-    async (itemIndex: number, field: string, value: string) => {
-      if (!selectedProgram) return
-      setSavingField(`${itemIndex}-${field}`)
-      const targetItem = selectedProgram.program_items[itemIndex]
-      const updatedItems = selectedProgram.program_items.map((item, idx) =>
-        idx === itemIndex ? { ...item, [field]: value } : item,
-      )
-      const ok = await saveProgram({ items: updatedItems })
-      setSavingField("")
-      if (ok) {
-        toast.success("Salvo!")
-        const fTranslated = { time: "o horário", duration: "o tempo", activity: "a atividade", responsible: "o responsável" }[field] || field
+      let ok = false
+      try {
+        const res = await fetch("/api/programs/items", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ program_id: current.id, ...diff }),
+        })
+        ok = res.ok
+        if (res.status === 409) toast.warning("Este programa foi alterado em outro dispositivo. Os dados foram atualizados.")
+        else if (!ok) toast.error("Não foi possível salvar. Tente novamente.")
+        else if (successMessage) toast.success(successMessage)
+        if (res.ok || res.status === 409) notifyChange("programs", current.id)
+      } catch {
+        toast.error("Sem conexão. A alteração não foi salva.")
       }
+      await mutate()
+      return ok
     },
-    [selectedProgram, saveProgram],
+    [mutate],
   )
 
-  async function handleAddRowBelow(itemIndex: number) {
-    if (!selectedProgram) return
-    const items = [...selectedProgram.program_items]
-    const currentItem = items[itemIndex]
-    const nextTime = calcNextTime(currentItem.time || "", currentItem.duration || "")
-    
+  const saveHeader = useCallback(
+    async (fields: Partial<Pick<Program, "title" | "program_date" | "leader">>, successMessage: string) => {
+      const current = programRef.current
+      if (!current) return false
+      await mutate({ ...current, ...fields }, { revalidate: false })
+      let ok = false
+      try {
+        const res = await fetch("/api/programs", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: current.id, ...fields }),
+        })
+        ok = res.ok
+        if (ok) {
+          toast.success(successMessage)
+          notifyChange("programs", current.id)
+        } else toast.error("Não foi possível salvar. Tente novamente.")
+      } catch {
+        toast.error("Sem conexão. A alteração não foi salva.")
+      }
+      await mutate()
+      return ok
+    },
+    [mutate],
+  )
+
+  const items = program?.program_items || []
+
+  const saveCell = (index: number, field: ItemField, value: string) => {
+    const next = items.map((item, i) => (i === index ? { ...item, [field]: value } : item))
+    const cascaded = field === "time" || field === "duration" ? cascadeTimes(next, index) : next
+    return commitItems(cascaded, "Salvo!")
+  }
+
+  const addRowBelow = (index: number) => {
+    const current = items[index]
     const newItem: ProgramItem = {
-      section: "Domingo",
-      time: nextTime,
+      section: current.section,
+      time: calcNextTime(current.time, current.duration),
       duration: "",
       activity: "",
       responsible: "",
-      sort_order: 0
+      sort_order: 0,
     }
-    
-    items.splice(itemIndex + 1, 0, newItem)
-    const reordered = items.map((item, i) => ({ ...item, sort_order: i }))
-    
-    const ok = await saveProgram({ items: reordered })
-    if (ok) toast.success("Linha adicionada!")
+    return commitItems([...items.slice(0, index + 1), newItem, ...items.slice(index + 1)], "Linha adicionada!")
   }
 
-  async function handleDeleteRow(itemIndex: number) {
-    if (!selectedProgram) return
+  const addRowAtEnd = (section: string) => {
+    const last = items[items.length - 1]
+    const newItem: ProgramItem = {
+      section,
+      time: last ? calcNextTime(last.time, last.duration) : "",
+      duration: "",
+      activity: "",
+      responsible: "",
+      sort_order: items.length,
+    }
+    return commitItems([...items, newItem], "Linha adicionada!")
+  }
+
+  const deleteRow = (index: number) => {
     if (!window.confirm("Deseja excluir esta linha?")) return
-    const updatedItems = selectedProgram.program_items.filter((_, i) => i !== itemIndex).map((item, i) => ({ ...item, sort_order: i }))
-    const ok = await saveProgram({ items: updatedItems })
-    if (ok) toast.success("Linha removida!")
+    const next = items.filter((_, i) => i !== index)
+    // A linha anterior "puxa" as seguintes para preencher o espaço.
+    return commitItems(cascadeTimes(next, index - 1), "Linha removida!")
   }
 
-  async function handleLeaderSave() {
-    setSavingField("leader")
-    const ok = await saveProgram({ leader: leaderValue })
-    setSavingField("")
-    if (ok) {
-      toast.success("Dirigente salvo!")
-      setEditingLeader(false) 
+  const moveRow = (index: number, direction: "up" | "down") => {
+    const target = direction === "up" ? index - 1 : index + 1
+    if (target < 0 || target >= items.length) return
+    const next = [...items]
+    ;[next[index], next[target]] = [next[target], next[index]]
+    // Horários ficam na posição; durações acompanham a atividade.
+    const lo = Math.min(index, target)
+    const [a, b] = [next[lo], next[lo + 1]]
+    if (a.time && b.time) {
+      next[lo] = { ...a, time: b.time }
+      next[lo + 1] = { ...b, time: a.time }
     }
+    return commitItems(cascadeTimes(next, lo), "Ordem alterada!")
   }
 
-  async function handleDateSave() {
-    setSavingField("date")
-    const ok = await saveProgram({ program_date: dateValue })
-    setSavingField("")
-    if (ok) {
-      toast.success("Data salva!")
-      setEditingDate(false) 
-    }
-  }
-
-  async function handleClearAll() {
-    if (!selectedProgram) return
+  const clearResponsibles = async () => {
     if (!window.confirm("Limpar todos os campos de responsáveis?")) return
-    setClearing(true)
-    const clearedItems = selectedProgram.program_items.map((item) => ({ ...item, responsible: "" }))
-    const ok = await saveProgram({ items: clearedItems })
-    setClearing(false)
-    if (ok) {
-      toast.success("Responsáveis limpos!")
-    }
+    return commitItems(items.map((item) => ({ ...item, responsible: "" })), "Responsáveis limpos!")
   }
 
-  async function handleExportPNG() {
-    if (!tableRef.current) return
-    setExporting(true)
-    try {
-      const html2canvas = (await import("html2canvas")).default
-      const canvas = await html2canvas(tableRef.current, { scale: 2, backgroundColor: "#ffffff", useCORS: true, windowWidth: 900 })
-      const link = document.createElement("a")
-      link.download = `programa-domingo-${selectedProgram?.program_date || "culto"}.png`
-      link.href = canvas.toDataURL("image/png")
-      link.click()
-      toast.success("Imagem exportada!")
-    } catch { toast.error("Erro ao exportar imagem") }
-    setExporting(false)
-  }
-
-  if (!selectedProgram) return <LoadingState />
-
-  const items = selectedProgram.program_items || []
-
-  return (
-    <div className="flex flex-col gap-3">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <p className="text-xs md:text-sm text-muted-foreground">Todos os campos são editáveis. Limpar afeta somente responsáveis.</p>
-        <div className="flex gap-2 self-start sm:self-auto flex-wrap">
-          <ClearButton clearing={clearing} onClick={handleClearAll} />
-          <ExportButton exporting={exporting} onClick={handleExportPNG} />
-        </div>
-      </div>
-
-      {programs && programs.length > 1 && (
-        <ProgramSelector programs={programs} selectedId={selectedProgramId} onSelect={setSelectedProgramId} />
-      )}
-
-      <div ref={tableRef} className="w-full rounded-lg border border-border shadow-sm bg-card overflow-hidden">
-        <div className="w-full px-3 py-3 text-center text-sm md:text-base font-bold uppercase tracking-wide" style={{ backgroundColor: "#5b7fa5", color: "#ffffff" }}>
-          <HeaderEditable
-            title="PROGRAMA DOMINGO"
-            date={selectedProgram.program_date}
-            leader={selectedProgram.leader}
-            editingDate={editingDate}
-            editingLeader={editingLeader}
-            dateValue={dateValue}
-            leaderValue={leaderValue}
-            savingField={savingField}
-            setEditingDate={setEditingDate}
-            setEditingLeader={setEditingLeader}
-            setDateValue={setDateValue}
-            setLeaderValue={setLeaderValue}
-            handleDateSave={handleDateSave}
-            handleLeaderSave={handleLeaderSave}
-          />
-        </div>
-
-        <div className="hidden md:grid grid-cols-[40px_80px_80px_1fr_250px_40px] lg:grid-cols-[40px_100px_100px_1fr_300px_40px]" style={{ backgroundColor: "#7a9cc6" }}>
-          <div></div>
-          <div className="px-3 py-2 text-left text-xs font-bold uppercase tracking-wider text-white">Horário</div>
-          <div className="px-3 py-2 text-left text-xs font-bold uppercase tracking-wider text-white">Tempo</div>
-          <div className="px-3 py-2 text-left text-xs font-bold uppercase tracking-wider text-white">Atividade</div>
-          <div className="px-3 py-2 text-left text-xs font-bold uppercase tracking-wider text-white">Responsável</div>
-          <div></div>
-        </div>
-
-        <div className="flex flex-col">
-          {items.map((item, index) => (
-            <div key={item.id || `dom-${index}`} className="flex flex-col md:grid md:grid-cols-[40px_80px_80px_1fr_250px_40px] lg:grid-cols-[40px_100px_100px_1fr_300px_40px] border-b border-[#b8ccdd] p-3 md:p-0 gap-2 md:gap-0 relative group" style={{ backgroundColor: index % 2 === 0 ? "#dce8f4" : "#e8f0f8" }}>
-              <div className="hidden md:flex items-center justify-center">
-                <button type="button" onClick={() => handleAddRowBelow(index)} className="p-1 rounded hover:bg-white/50 text-[#5b7fa5] transition-colors" title="Adicionar linha abaixo">
-                  <Plus className="h-4 w-4" />
-                </button>
-              </div>
-
-              <div className="flex flex-col gap-2 md:hidden">
-                <div className="flex items-center justify-between">
-                  <div className="flex gap-2 items-center flex-1 pr-2">
-                     <div className="w-20"><EditableCell value={item.time} saving={savingField === `${index}-time`} onSave={(v) => handleCellSave(index, "time", v)} placeholder="Horário" type="time" /></div>
-                     <div className="w-20"><EditableCell value={item.duration} saving={savingField === `${index}-duration`} onSave={(v) => handleCellSave(index, "duration", v)} placeholder="Tempo" type="duration" /></div>
-                  </div>
-                  <div className="flex gap-1">
-                    <button type="button" onClick={() => handleAddRowBelow(index)} className="p-1.5 rounded-md bg-white/50 text-[#5b7fa5]">
-                      <Plus className="h-4 w-4" />
-                    </button>
-                    <button type="button" onClick={() => handleDeleteRow(index)} className="p-1.5 rounded-md bg-white/50 text-destructive">
-                      <Trash2 className="h-4 w-4" />
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              <div className="hidden md:flex px-1 md:px-2 py-1 items-center">
-                <EditableCell value={item.time} saving={savingField === `${index}-time`} onSave={(v) => handleCellSave(index, "time", v)} placeholder="Horário" type="time" />
-              </div>
-              <div className="hidden md:flex px-1 md:px-2 py-1 items-center">
-                <EditableCell value={item.duration} saving={savingField === `${index}-duration`} onSave={(v) => handleCellSave(index, "duration", v)} placeholder="Tempo" type="duration" />
-              </div>
-              
-              <div className="w-full md:w-auto md:px-2 py-1 flex items-center">
-                <EditableCell value={item.activity} saving={savingField === `${index}-activity`} onSave={(v) => handleCellSave(index, "activity", v)} placeholder="Atividade" />
-              </div>
-              
-              <div className="w-full md:w-auto md:px-2 py-1 flex items-center">
-                <EditableCell value={item.responsible} saving={savingField === `${index}-responsible`} onSave={(v) => handleCellSave(index, "responsible", v)} placeholder="Responsável" />
-              </div>
-
-              <div className="hidden md:flex items-center justify-center">
-                <button type="button" onClick={() => handleDeleteRow(index)} className="p-1 rounded hover:bg-white/50 text-destructive/70 hover:text-destructive transition-colors opacity-0 group-hover:opacity-100" title="Excluir linha">
-                  <Trash2 className="h-4 w-4" />
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-    </div>
-  )
+  return { program, error, items, mutate, saveCell, addRowBelow, addRowAtEnd, deleteRow, moveRow, clearResponsibles, saveHeader }
 }
 
 /* ══════════════════════════════════
-   QUARTA - create custom programs, clear only responsavel
+   Editor de programa (tabela + ações)
    ══════════════════════════════════ */
-
-function QuartaTab() {
-  const { data: programs } = useSWR<ProgramListItem[]>("/api/programs?program_type=quarta", fetcher)
-  const programId = programs?.[0]?.id
-  const { data: program, mutate } = useSWR<Program>(programId ? `/api/programs?id=${programId}` : null, fetcher)
-  const tableRef = useRef<HTMLDivElement>(null)
-  const [exporting, setExporting] = useState(false)
-  const [editingLeader, setEditingLeader] = useState(false)
-  const [leaderValue, setLeaderValue] = useState("")
-  const [savingField, setSavingField] = useState("")
+function ProgramEditor({
+  programId,
+  config,
+  onDeleteProgram,
+}: {
+  programId: string
+  config: TabConfig
+  onDeleteProgram?: (program: Program) => void
+}) {
+  const editor = useProgramEditor(programId)
+  const { program, items } = editor
   const [clearing, setClearing] = useState(false)
-  useEffect(() => {
-    if (program) setLeaderValue(program.leader || "")
-  }, [program])
+  const [exporting, setExporting] = useState(false)
 
-  const saveProgram = useCallback(
-    async (updates: Partial<Program> & { items?: ProgramItem[] }) => {
-      if (!program) return false
-      const res = await fetch("/api/programs", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          id: program.id,
-          title: updates.title ?? program.title,
-          program_date: updates.program_date ?? program.program_date,
-          leader: updates.leader ?? program.leader,
-          items: updates.items ?? program.program_items,
-        }),
-      })
-      if (res.ok) { await mutate(); return true }
-      return false
-    },
-    [program, mutate],
-  )
-
-  const handleCellSave = useCallback(
-    async (itemIndex: number, field: string, value: string) => {
-      if (!program) return
-      setSavingField(`${itemIndex}-${field}`)
-      const targetItem = (program.program_items || [])[itemIndex]
-      const updatedItems = (program.program_items || []).map((item, idx) =>
-        idx === itemIndex ? { ...item, [field]: value } : item,
-      )
-      const ok = await saveProgram({ items: updatedItems })
-      setSavingField("")
-      if (ok) {
-        toast.success("Salvo!")
-        const fTranslated = { time: "o horário", duration: "o tempo", activity: "a atividade", responsible: "o responsável" }[field] || field
-      }
-    },
-    [program, saveProgram],
-  )
-
-  async function handleAddRowBelow(itemIndex: number) {
-    if (!program) return
-    const items = [...(program.program_items || [])]
-    const currentItem = items[itemIndex]
-    const nextTime = calcNextTime(currentItem.time || "", currentItem.duration || "")
-    
-    const newItem: ProgramItem = {
-      section: "Quarta",
-      time: nextTime,
-      duration: "",
-      activity: "",
-      responsible: "",
-      sort_order: 0
-    }
-    
-    items.splice(itemIndex + 1, 0, newItem)
-    const reordered = items.map((item, i) => ({ ...item, sort_order: i }))
-    
-    const ok = await saveProgram({ items: reordered })
-    if (ok) toast.success("Linha adicionada!")
-  }
-
-  async function handleDeleteRow(itemIndex: number) {
-    if (!program) return
-    if (!window.confirm("Deseja excluir esta linha?")) return
-    const updatedItems = (program.program_items || []).filter((_, i) => i !== itemIndex).map((item, i) => ({ ...item, sort_order: i }))
-    const ok = await saveProgram({ items: updatedItems })
-    if (ok) toast.success("Linha removida!")
-  }
-
-  async function handleLeaderSave() {
-    setSavingField("leader")
-    const ok = await saveProgram({ leader: leaderValue })
-    setSavingField("")
-    if (ok) {
-      toast.success("Dirigente salvo!")
-      setEditingLeader(false) 
-    }
-  }
-
-  async function handleClearAll() {
-    if (!program) return
-    if (!window.confirm("Limpar todos os campos de responsáveis?")) return
-    setClearing(true)
-    const clearedItems = (program.program_items || []).map((item) => ({ ...item, responsible: "" }))
-    const ok = await saveProgram({ items: clearedItems })
-    setClearing(false)
-    if (ok) {
-      toast.success("Responsáveis limpos!")
-    }
-  }
-
-  async function handleMoveRow(fromIndex: number, direction: "up" | "down") {
-    if (!program) return
-    const items = [...(program.program_items || [])]
-    const toIndex = direction === "up" ? fromIndex - 1 : fromIndex + 1
-    if (toIndex < 0 || toIndex >= items.length) return
-    ;[items[fromIndex], items[toIndex]] = [items[toIndex], items[fromIndex]]
-    const reordered = items.map((item, idx) => ({ ...item, sort_order: idx }))
-    const ok = await saveProgram({ items: reordered })
-    if (ok) {
-      toast.success("Ordem alterada!")
-    }
-  }
-
-  async function handleExportPNG() {
-    if (!tableRef.current) return
-    setExporting(true)
-    try {
-      const html2canvas = (await import("html2canvas")).default
-      const canvas = await html2canvas(tableRef.current, { scale: 2, backgroundColor: "#ffffff", useCORS: true, windowWidth: 900 })
-      const link = document.createElement("a")
-      link.download = `programa-quarta-feira.png`
-      link.href = canvas.toDataURL("image/png")
-      link.click()
-      toast.success("Imagem exportada!")
-    } catch { toast.error("Erro ao exportar imagem") }
-    setExporting(false)
-  }
-
+  if (editor.error) return <ErrorState />
   if (!program) return <LoadingState />
 
-  const quartaColor = "#3a6b4f"
-  const quartaColorLight = "#4d8a65"
-  const items = program.program_items || []
+  const title = config.fixedTitle ?? program.title
+
+  const sections = config.sections.map((section) => ({
+    section,
+    rows: items.map((item, index) => ({ item, index })).filter(({ item }) => section.match(item)),
+  }))
+
+  async function handleClear() {
+    setClearing(true)
+    await editor.clearResponsibles()
+    setClearing(false)
+  }
+
+  async function handleExport() {
+    if (!program) return
+    setExporting(true)
+    try {
+      const exportSections: ExportSection[] = sections.map(({ section, rows }) => ({
+        label: section.label,
+        columnColor: section.theme.columnColor,
+        rowColors: section.theme.rowColors,
+        borderColor: section.theme.borderColor,
+        items: rows.map((r) => r.item),
+      }))
+      const blob = await renderProgramImage({
+        title,
+        subtitle: [config.showDate ? formatDate(program.program_date) : "", program.leader || ""],
+        headerColor: config.headerColor,
+        sections: exportSections,
+      })
+      const result = await shareOrDownload(blob, exportFileName(config.type, config.showDate ? program.program_date : undefined))
+      if (result === "downloaded") toast.success("Imagem exportada!")
+    } catch {
+      toast.error("Erro ao exportar imagem")
+    }
+    setExporting(false)
+  }
 
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <p className="text-xs md:text-sm text-muted-foreground">Todos os campos são editáveis. Limpar afeta somente responsáveis.</p>
+        <p className="text-xs md:text-sm text-muted-foreground">{config.hint}</p>
         <div className="flex gap-2 self-start sm:self-auto flex-wrap">
-          <ClearButton clearing={clearing} onClick={handleClearAll} />
-          <ExportButton exporting={exporting} onClick={handleExportPNG} />
+          <Button onClick={handleClear} disabled={clearing} size="sm" variant="outline" className="gap-1.5 border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive bg-transparent">
+            {clearing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Eraser className="h-4 w-4" />}
+            Limpar
+          </Button>
+          {onDeleteProgram && (
+            <Button onClick={() => onDeleteProgram(program)} size="sm" variant="outline" className="gap-1.5 border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive bg-transparent">
+              <Trash2 className="h-4 w-4" /> Excluir
+            </Button>
+          )}
+          <Button onClick={handleExport} disabled={exporting} size="sm" className="gap-1.5">
+            {exporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+            Exportar PNG
+          </Button>
         </div>
       </div>
 
-      <div ref={tableRef} className="w-full rounded-lg border border-border shadow-sm bg-card overflow-hidden">
-        <div className="w-full px-3 py-3 text-center text-sm md:text-base font-bold uppercase tracking-wide" style={{ backgroundColor: quartaColor, color: "#ffffff" }}>
-          PROGRAMA DE QUARTA-FEIRA - {editingLeader ? (
-            <span className="inline-flex items-center gap-1">
-              <input value={leaderValue} onChange={(e) => setLeaderValue(e.target.value)} onBlur={handleLeaderSave} onKeyDown={(e) => e.key === "Enter" && handleLeaderSave()} autoFocus className="bg-white/20 border border-white/40 rounded px-2 py-0.5 text-sm w-48 text-white placeholder-white/60 outline-none" placeholder="Dirigentes" />
-              {savingField === "leader" && <Loader2 className="h-3 w-3 animate-spin" />}
-            </span>
-          ) : (
-            <button onClick={() => setEditingLeader(true)} className="hover:bg-white/10 px-2 py-0.5 rounded inline-flex items-center gap-1">
-              {program.leader || "Definir dirigentes"} <Pencil className="h-3 w-3 opacity-60" />
-            </button>
-          )}
+      <div className="w-full rounded-lg border border-border shadow-sm bg-card overflow-hidden">
+        <div className="w-full px-3 py-3 text-center text-sm md:text-base font-bold uppercase tracking-wide text-white" style={{ backgroundColor: config.headerColor }}>
+          <div className="flex items-center justify-center gap-1 flex-wrap">
+            {config.titleEditable ? (
+              <HeaderField value={program.title} placeholder="Título" onSave={(v) => editor.saveHeader({ title: v }, "Título salvo!")} />
+            ) : (
+              <span>{title}</span>
+            )}
+            {config.showDate && (
+              <>
+                <span aria-hidden>-</span>
+                <HeaderField
+                  type="date"
+                  value={program.program_date}
+                  display={formatDate(program.program_date)}
+                  placeholder="Data"
+                  onSave={(v) => (v ? editor.saveHeader({ program_date: v }, "Data salva!") : Promise.resolve(false))}
+                />
+              </>
+            )}
+            <span aria-hidden>-</span>
+            <HeaderField value={program.leader || ""} placeholder={config.leaderPlaceholder} onSave={(v) => editor.saveHeader({ leader: v }, "Dirigente salvo!")} />
+          </div>
         </div>
 
-        <div className="hidden md:grid grid-cols-[40px_80px_80px_1fr_250px_40px_40px] lg:grid-cols-[40px_100px_100px_1fr_300px_40px_40px]" style={{ backgroundColor: quartaColorLight }}>
-          <div></div>
-          <div className="px-3 py-2 text-left text-xs font-bold uppercase tracking-wider text-white">Horário</div>
-          <div className="px-3 py-2 text-left text-xs font-bold uppercase tracking-wider text-white">Tempo</div>
-          <div className="px-3 py-2 text-left text-xs font-bold uppercase tracking-wider text-white">Atividade</div>
-          <div className="px-3 py-2 text-left text-xs font-bold uppercase tracking-wider text-white">Responsável</div>
-          <div></div>
-          <div></div>
-        </div>
-
-        <div className="flex flex-col">
-          {items.map((item, index) => (
-            <div key={item.id || `qua-${index}`} className="flex flex-col md:grid md:grid-cols-[40px_80px_80px_1fr_250px_40px_40px] lg:grid-cols-[40px_100px_100px_1fr_300px_40px_40px] border-b border-[#a8ccb8] p-3 md:p-0 gap-2 md:gap-0 relative group" style={{ backgroundColor: index % 2 === 0 ? "#d4e8dc" : "#e2f0e8" }}>
-              <div className="hidden md:flex items-center justify-center">
-                <button type="button" onClick={() => handleAddRowBelow(index)} className="p-1 rounded hover:bg-white/50 text-[#3a6b4f] transition-colors" title="Adicionar linha abaixo">
-                  <Plus className="h-4 w-4" />
-                </button>
-              </div>
-
-              <div className="flex flex-col gap-2 md:hidden">
-                <div className="flex items-center justify-between">
-                  <div className="flex gap-2 items-center flex-1 pr-2">
-                     <div className="w-20"><EditableCell value={item.time} saving={savingField === `${index}-time`} onSave={(v) => handleCellSave(index, "time", v)} placeholder="Horário" type="time" /></div>
-                     <div className="w-20"><EditableCell value={item.duration} saving={savingField === `${index}-duration`} onSave={(v) => handleCellSave(index, "duration", v)} placeholder="Tempo" type="duration" /></div>
-                  </div>
-                  <div className="flex gap-1">
-                    <button type="button" onClick={() => handleAddRowBelow(index)} className="p-1.5 rounded-md bg-white/50 text-[#3a6b4f]">
-                      <Plus className="h-4 w-4" />
-                    </button>
-                    <button type="button" onClick={() => handleMoveRow(index, "up")} disabled={index === 0} className="p-1.5 rounded-md bg-white/50 text-gray-600 disabled:opacity-30">
-                      <ChevronUp className="h-4 w-4" />
-                    </button>
-                    <button type="button" onClick={() => handleMoveRow(index, "down")} disabled={index === items.length - 1} className="p-1.5 rounded-md bg-white/50 text-gray-600 disabled:opacity-30">
-                      <ChevronDown className="h-4 w-4" />
-                    </button>
-                    <button type="button" onClick={() => handleDeleteRow(index)} className="p-1.5 rounded-md bg-white/50 text-destructive">
-                      <Trash2 className="h-4 w-4" />
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              <div className="hidden md:flex px-1 md:px-2 py-1 items-center">
-                <EditableCell value={item.time} saving={savingField === `${index}-time`} onSave={(v) => handleCellSave(index, "time", v)} placeholder="Horário" type="time" />
-              </div>
-              <div className="hidden md:flex px-1 md:px-2 py-1 items-center">
-                <EditableCell value={item.duration} saving={savingField === `${index}-duration`} onSave={(v) => handleCellSave(index, "duration", v)} placeholder="Tempo" type="duration" />
-              </div>
-              
-              <div className="w-full md:w-auto md:px-2 py-1 flex items-center">
-                <EditableCell value={item.activity} saving={savingField === `${index}-activity`} onSave={(v) => handleCellSave(index, "activity", v)} placeholder="Atividade" />
-              </div>
-              
-              <div className="w-full md:w-auto md:px-2 py-1 flex items-center">
-                <EditableCell value={item.responsible} saving={savingField === `${index}-responsible`} onSave={(v) => handleCellSave(index, "responsible", v)} placeholder="Responsável" />
-              </div>
-
-              <div className="hidden md:flex items-center justify-center gap-0.5">
-                <button type="button" onClick={() => handleMoveRow(index, "up")} disabled={index === 0} className="p-0.5 rounded hover:bg-white/60 disabled:opacity-30 disabled:cursor-not-allowed">
-                  <ChevronUp className="h-3.5 w-3.5 text-gray-600" />
-                </button>
-                <button type="button" onClick={() => handleMoveRow(index, "down")} disabled={index === items.length - 1} className="p-0.5 rounded hover:bg-white/60 disabled:opacity-30 disabled:cursor-not-allowed">
-                  <ChevronDown className="h-3.5 w-3.5 text-gray-600" />
-                </button>
-              </div>
-              <div className="hidden md:flex items-center justify-center">
-                <button type="button" onClick={() => handleDeleteRow(index)} className="p-1 rounded hover:bg-white/50 text-destructive/70 hover:text-destructive transition-colors opacity-0 group-hover:opacity-100" title="Excluir linha">
-                  <Trash2 className="h-4 w-4" />
-                </button>
+        {sections.map(({ section, rows }, sIdx) =>
+          rows.length === 0 && sIdx > 0 ? null : (
+            <div key={section.key}>
+              <ColumnHeader label={section.label} theme={section.theme} canMove={config.canMove} mobileTitle={section.mobileTitle} />
+              <div className="flex flex-col">
+                {rows.map(({ item, index }, rowIdx) => (
+                  <ItemRow
+                    key={item.id ?? `new-${index}`}
+                    item={item}
+                    theme={section.theme}
+                    striped={rowIdx % 2 === 0}
+                    canMove={config.canMove}
+                    isFirst={index === 0}
+                    isLast={index === items.length - 1}
+                    centeredResponsible={config.centeredResponsible}
+                    onSave={(field, value) => editor.saveCell(index, field, value)}
+                    onAddBelow={() => editor.addRowBelow(index)}
+                    onDelete={() => editor.deleteRow(index)}
+                    onMove={(dir) => editor.moveRow(index, dir)}
+                  />
+                ))}
               </div>
             </div>
-          ))}
+          ),
+        )}
+
+        {(items.length === 0 || config.type === "especial") && (
+          <button
+            type="button"
+            onClick={() => editor.addRowAtEnd(config.sections[0].defaultSection)}
+            className="w-full py-2 text-xs font-medium hover:bg-muted border-t border-border flex items-center justify-center gap-1 transition-colors"
+            style={{ color: config.sections[0].theme.accent }}
+          >
+            <Plus className="h-3.5 w-3.5" /> Adicionar linha
+          </button>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function ColumnHeader({ label, theme, canMove, mobileTitle }: { label: string; theme: SectionTheme; canMove: boolean; mobileTitle?: string }) {
+  const cell = "px-2 py-2 text-left text-xs font-bold uppercase tracking-wider text-white"
+  return (
+    <>
+      <div className={cn("hidden", canMove ? GRID_MOVE : GRID_BASIC)} style={{ backgroundColor: theme.columnColor }}>
+        <div />
+        <div className={cell}>Horário</div>
+        <div className={cell}>Tempo</div>
+        <div className={cell}>{label}</div>
+        <div className={cell}>Responsável</div>
+        <div />
+      </div>
+      {mobileTitle && (
+        <div className="md:hidden w-full px-3 py-2 text-center text-xs font-bold uppercase tracking-wider text-white" style={{ backgroundColor: theme.columnColor }}>
+          {mobileTitle}
         </div>
+      )}
+    </>
+  )
+}
+
+function ItemRow({
+  item,
+  theme,
+  striped,
+  canMove,
+  isFirst,
+  isLast,
+  centeredResponsible,
+  onSave,
+  onAddBelow,
+  onDelete,
+  onMove,
+}: {
+  item: ProgramItem
+  theme: SectionTheme
+  striped: boolean
+  canMove: boolean
+  isFirst: boolean
+  isLast: boolean
+  centeredResponsible: boolean
+  onSave: (field: ItemField, value: string) => void
+  onAddBelow: () => void
+  onDelete: () => void
+  onMove: (direction: "up" | "down") => void
+}) {
+  // Linha recém-criada ainda sem id: aguarda o servidor antes de permitir edição.
+  const pending = !item.id
+  const timeCell = <EditableCell value={item.time} onSave={(v) => onSave("time", v)} placeholder="Horário" type="time" disabled={pending} />
+  const durationCell = <EditableCell value={item.duration} onSave={(v) => onSave("duration", v)} placeholder="Tempo" type="duration" disabled={pending} />
+  const iconBtn = "p-1.5 rounded-md bg-white/50 disabled:opacity-30"
+
+  return (
+    <div
+      className={cn(
+        "flex flex-col gap-2 p-3 md:p-0 md:gap-0 border-b relative group",
+        canMove ? GRID_MOVE : GRID_BASIC,
+        pending && "opacity-60",
+      )}
+      style={{ backgroundColor: striped ? theme.rowColors[0] : theme.rowColors[1], borderColor: theme.borderColor }}
+    >
+      {/* Desktop: adicionar */}
+      <div className="hidden md:flex items-center justify-center">
+        <button type="button" onClick={onAddBelow} disabled={pending} className="p-1 rounded hover:bg-white/50 transition-colors" style={{ color: theme.accent }} title="Adicionar linha abaixo" aria-label="Adicionar linha abaixo">
+          <Plus className="h-4 w-4" />
+        </button>
+      </div>
+
+      {/* Mobile: horário, tempo e ações na mesma linha */}
+      <div className="flex items-center justify-between md:hidden">
+        <div className="flex gap-2 items-center flex-1 pr-2">
+          <div className="w-20">{timeCell}</div>
+          <div className="w-20">{durationCell}</div>
+        </div>
+        <div className="flex gap-1">
+          <button type="button" onClick={onAddBelow} disabled={pending} className={iconBtn} style={{ color: theme.accent }} aria-label="Adicionar linha abaixo">
+            <Plus className="h-4 w-4" />
+          </button>
+          {canMove && (
+            <>
+              <button type="button" onClick={() => onMove("up")} disabled={pending || isFirst} className={cn(iconBtn, "text-gray-600")} aria-label="Mover para cima">
+                <ChevronUp className="h-4 w-4" />
+              </button>
+              <button type="button" onClick={() => onMove("down")} disabled={pending || isLast} className={cn(iconBtn, "text-gray-600")} aria-label="Mover para baixo">
+                <ChevronDown className="h-4 w-4" />
+              </button>
+            </>
+          )}
+          <button type="button" onClick={onDelete} disabled={pending} className={cn(iconBtn, "text-destructive")} aria-label="Excluir linha">
+            <Trash2 className="h-4 w-4" />
+          </button>
+        </div>
+      </div>
+
+      <div className="hidden md:flex px-1 md:px-2 py-1 items-center">{timeCell}</div>
+      <div className="hidden md:flex px-1 md:px-2 py-1 items-center">{durationCell}</div>
+
+      <div className="w-full md:w-auto md:px-2 py-1 flex items-center min-w-0">
+        <EditableCell value={item.activity} onSave={(v) => onSave("activity", v)} placeholder="Atividade" disabled={pending} />
+      </div>
+
+      <div className="w-full md:w-auto md:px-2 py-1 flex items-center min-w-0">
+        <EditableCell
+          value={item.responsible}
+          onSave={(v) => onSave("responsible", v)}
+          placeholder={centeredResponsible ? "Preencher" : "Responsável"}
+          align={centeredResponsible ? "center" : "left"}
+          accent={centeredResponsible ? theme.accent : undefined}
+          disabled={pending}
+        />
+      </div>
+
+      {/* Desktop: mover / excluir */}
+      <div className="hidden md:flex items-center justify-center gap-0.5">
+        {canMove && (
+          <>
+            <button type="button" onClick={() => onMove("up")} disabled={pending || isFirst} className="p-0.5 rounded hover:bg-white/60 disabled:opacity-30 disabled:cursor-not-allowed" aria-label="Mover para cima">
+              <ChevronUp className="h-3.5 w-3.5 text-gray-600" />
+            </button>
+            <button type="button" onClick={() => onMove("down")} disabled={pending || isLast} className="p-0.5 rounded hover:bg-white/60 disabled:opacity-30 disabled:cursor-not-allowed" aria-label="Mover para baixo">
+              <ChevronDown className="h-3.5 w-3.5 text-gray-600" />
+            </button>
+          </>
+        )}
+        <button type="button" onClick={onDelete} disabled={pending} className="p-1 rounded hover:bg-white/50 text-destructive/70 hover:text-destructive transition-colors md:opacity-0 md:group-hover:opacity-100 focus:opacity-100" title="Excluir linha" aria-label="Excluir linha">
+          <Trash2 className="h-4 w-4" />
+        </button>
       </div>
     </div>
   )
 }
 
 /* ══════════════════════════════════
-   EspeciaisTab - Custom Programs
+   Especiais
    ══════════════════════════════════ */
+function emptySpecialItem(time = ""): ProgramItem {
+  return { section: "Especial", time, duration: "", activity: "", responsible: "", sort_order: 0 }
+}
 
 function EspeciaisTab() {
-  const { data: programs, mutate: mutateList } = useSWR<ProgramListItem[]>("/api/programs?program_type=especial", fetcher)
-  const [selectedProgramId, setSelectedProgramId] = useState<string>("")
+  const config = TAB_CONFIGS.especial
+  const { data: programs, error, mutate: mutateList } = useSWR<ProgramListItem[]>("/api/programs?program_type=especial", fetcher)
+  const [selectedId, setSelectedId] = useState("")
   const [creating, setCreating] = useState(false)
-  const tableRef = useRef<HTMLDivElement>(null)
-  const [exporting, setExporting] = useState(false)
 
   useEffect(() => {
-    if (programs && programs.length > 0 && !selectedProgramId && !creating) {
-      setSelectedProgramId(programs[0].id)
-    }
-  }, [programs, selectedProgramId, creating])
+    if (creating) return
+    if (programs?.length && !programs.some((p) => p.id === selectedId)) setSelectedId(programs[0].id)
+  }, [programs, selectedId, creating])
 
-  const { data: selectedProgram, mutate } = useSWR<Program>(
-    selectedProgramId && !creating ? `/api/programs?id=${selectedProgramId}` : null,
-    fetcher,
-  )
-
-  const [editingTitle, setEditingTitle] = useState(false)
-  const [titleValue, setTitleValue] = useState("")
-  const [editingLeader, setEditingLeader] = useState(false)
-  const [leaderValue, setLeaderValue] = useState("")
-  const [editingDate, setEditingDate] = useState(false)
-  const [dateValue, setDateValue] = useState("")
-  const [savingField, setSavingField] = useState("")
-  const [clearing, setClearing] = useState(false)
-  const [saving, setSaving] = useState(false)
-  const [newTitle, setNewTitle] = useState("")
-  const [newDate, setNewDate] = useState("")
-  const [newLeader, setNewLeader] = useState("")
-  const [newItems, setNewItems] = useState<ProgramItem[]>([
-    { section: "Especial", time: "", duration: "", activity: "", responsible: "", sort_order: 0 },
-  ])
-
-  useEffect(() => {
-    if (selectedProgram) {
-      setTitleValue(selectedProgram.title || "")
-      setLeaderValue(selectedProgram.leader || "")
-      setDateValue(selectedProgram.program_date || "")
-    }
-  }, [selectedProgram])
-
-  const saveProgram = useCallback(
-    async (updates: Partial<Program> & { items?: ProgramItem[] }) => {
-      if (!selectedProgram) return false
-      const res = await fetch("/api/programs", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          id: selectedProgram.id,
-          title: updates.title ?? selectedProgram.title,
-          program_date: updates.program_date ?? selectedProgram.program_date,
-          leader: updates.leader ?? selectedProgram.leader,
-          items: updates.items ?? selectedProgram.program_items,
-        }),
-      })
-      if (res.ok) { await mutate(); await mutateList(); return true }
-      return false
-    },
-    [selectedProgram, mutate, mutateList],
-  )
-
-  const handleCellSave = useCallback(
-    async (itemIndex: number, field: string, value: string) => {
-      if (!selectedProgram) return
-      setSavingField(`${itemIndex}-${field}`)
-      const targetItem = (selectedProgram.program_items || [])[itemIndex]
-      const updatedItems = (selectedProgram.program_items || []).map((item, idx) =>
-        idx === itemIndex ? { ...item, [field]: value } : item,
-      )
-      const ok = await saveProgram({ items: updatedItems })
-      setSavingField("")
-      if (ok) {
-        toast.success("Salvo!")
-        const fTranslated = { time: "o horário", duration: "o tempo", activity: "a atividade", responsible: "o responsável" }[field] || field
-      }
-    },
-    [selectedProgram, saveProgram],
-  )
-
-  async function handleTitleSave() {
-    setSavingField("title")
-    const ok = await saveProgram({ title: titleValue })
-    setSavingField("")
-    if (ok) {
-      toast.success("Titulo salvo!")
-      setEditingTitle(false) 
-    }
-  }
-
-  async function handleLeaderSave() {
-    setSavingField("leader")
-    const ok = await saveProgram({ leader: leaderValue })
-    setSavingField("")
-    if (ok) {
-      toast.success("Dirigente salvo!")
-      setEditingLeader(false) 
-    }
-  }
-
-  async function handleDateSave() {
-    setSavingField("date")
-    const ok = await saveProgram({ program_date: dateValue })
-    setSavingField("")
-    if (ok) {
-      toast.success("Data salva!")
-      setEditingDate(false) 
-    }
-  }
-
-  async function handleClearAll() {
-    if (!selectedProgram) return
-    if (!window.confirm("Limpar todos os campos de responsáveis?")) return
-    setClearing(true)
-    const clearedItems = (selectedProgram.program_items || []).map((item) => ({ ...item, responsible: "" }))
-    const ok = await saveProgram({ items: clearedItems })
-    setClearing(false)
-    if (ok) {
-      toast.success("Responsáveis limpos!")
-    }
-  }
-
-  async function handleAddRow() {
-    if (!selectedProgram) return
-    const existingItems = selectedProgram.program_items || []
-    const lastItem = existingItems[existingItems.length - 1]
-    const nextTime = lastItem ? calcNextTime(lastItem.time || "", lastItem.duration || "") : ""
-    const newItem: ProgramItem = { section: "Especial", time: nextTime, duration: "", activity: "", responsible: "", sort_order: existingItems.length }
-    const ok = await saveProgram({ items: [...existingItems, newItem] })
-    if (ok) toast.success("Linha adicionada!")
-  }
-
-  async function handleDeleteRow(idx: number) {
-    if (!selectedProgram) return
-    const updatedItems = (selectedProgram.program_items || []).filter((_, i) => i !== idx).map((item, i) => ({ ...item, sort_order: i }))
-    const ok = await saveProgram({ items: updatedItems })
-    if (ok) toast.success("Linha removida!")
-  }
-
-  async function handleMoveRow(fromIndex: number, direction: "up" | "down") {
-    if (!selectedProgram) return
-    const items = [...(selectedProgram.program_items || [])]
-    const toIndex = direction === "up" ? fromIndex - 1 : fromIndex + 1
-    if (toIndex < 0 || toIndex >= items.length) return
-    ;[items[fromIndex], items[toIndex]] = [items[toIndex], items[fromIndex]]
-    const reordered = items.map((item, idx) => ({ ...item, sort_order: idx }))
-    const ok = await saveProgram({ items: reordered })
-    if (ok) {
-      toast.success("Ordem alterada!")
-    }
-  }
-
-  async function handleAddRowBelow(itemIndex: number) {
-    if (!selectedProgram) return
-    const items = [...(selectedProgram.program_items || [])]
-    const currentItem = items[itemIndex]
-    const nextTime = calcNextTime(currentItem.time || "", currentItem.duration || "")
-    
-    const newItem: ProgramItem = {
-      section: "Especial",
-      time: nextTime,
-      duration: "",
-      activity: "",
-      responsible: "",
-      sort_order: 0
-    }
-    
-    items.splice(itemIndex + 1, 0, newItem)
-    const reordered = items.map((item, i) => ({ ...item, sort_order: i }))
-    
-    const ok = await saveProgram({ items: reordered })
-    if (ok) toast.success("Linha adicionada!")
-  }
-
-  function handleNewItemChange(idx: number, field: string, raw: string) {
-    const c = [...newItems]
-    let value = raw
-    if (field === "time") value = formatTimeInput(raw)
-    // Para duration, deixamos apenas dígitos enquanto digita para não atrapalhar
-    if (field === "duration") value = raw.replace(/\D/g, "")
-    
-    c[idx] = { ...c[idx], [field]: value }
-    if ((field === "time" || field === "duration") && idx < c.length - 1) {
-      const next = calcNextTime(c[idx].time || "", c[idx].duration || "")
-      if (next) c[idx + 1] = { ...c[idx + 1], time: next }
-    }
-    setNewItems(c)
-  }
-
-  function handleAddNewRowBelow(idx: number) {
-    const c = [...newItems]
-    const current = c[idx]
-    const nextTime = calcNextTime(current.time || "", current.duration || "")
-    c.splice(idx + 1, 0, { section: "Especial", time: nextTime, duration: "", activity: "", responsible: "", sort_order: c.length })
-    setNewItems(c.map((item, i) => ({ ...item, sort_order: i })))
-  }
-
-  async function handleCreateProgram() {
-    if (!newTitle) { toast.error("Preencha o titulo"); return }
-    if (!newDate) { toast.error("Preencha a data"); return }
-    setSaving(true)
-    const res = await fetch("/api/programs", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        title: newTitle,
-        program_date: newDate,
-        leader: newLeader,
-        program_type: "especial",
-        items: newItems,
-      }),
-    })
-    setSaving(false)
-    if (res.ok) {
-      const data = await res.json()
-      setCreating(false)
-      setSelectedProgramId(data.id)
-      setNewTitle("")
-      setNewDate("")
-      setNewLeader("")
-      setNewItems([{ section: "Especial", time: "", duration: "", activity: "", responsible: "", sort_order: 0 }])
-      mutateList()
-      toast.success("Programa criado!")
-    } else {
-      toast.error("Erro ao criar programa")
-    }
-  }
-
-  async function handleDeleteProgram() {
-    if (!selectedProgram) return
+  async function handleDeleteProgram(program: Program) {
     if (!window.confirm("Deseja excluir este programa?")) return
-    await fetch(`/api/programs?id=${selectedProgram.id}`, { method: "DELETE" })
-    setSelectedProgramId("")
-    mutateList()
-    toast.success("Programa excluido!")
+    const res = await fetch(`/api/programs?id=${program.id}`, { method: "DELETE" })
+    if (!res.ok) {
+      toast.error("Erro ao excluir programa")
+      return
+    }
+    setSelectedId("")
+    await mutateList()
+    notifyChange("programs", program.id)
+    toast.success("Programa excluído!")
   }
 
-  async function handleExportPNG() {
-    if (!tableRef.current) return
-    setExporting(true)
-    try {
-      const html2canvas = (await import("html2canvas")).default
-      const canvas = await html2canvas(tableRef.current, { scale: 2, backgroundColor: "#ffffff", useCORS: true, windowWidth: 900 })
-      const link = document.createElement("a")
-      link.download = `programa-especial-${selectedProgram?.program_date || "culto"}.png`
-      link.href = canvas.toDataURL("image/png")
-      link.click()
-      toast.success("Imagem exportada!")
-    } catch { toast.error("Erro ao exportar imagem") }
-    setExporting(false)
-  }
-
-  const specialColor = "#6b4f8a"
-  const specialColorLight = "#8a65a8"
+  if (error) return <ErrorState />
 
   return (
     <div className="flex flex-col gap-3">
@@ -1215,273 +685,186 @@ function EspeciaisTab() {
           <button
             key={p.id}
             type="button"
-            onClick={() => { setSelectedProgramId(p.id); setCreating(false) }}
-            className={`px-3 py-1.5 rounded-lg border text-sm font-medium transition-colors ${
-              selectedProgramId === p.id && !creating
-                ? "bg-primary text-primary-foreground border-primary"
-                : "border-border hover:bg-muted text-foreground"
-            }`}
+            onClick={() => {
+              setSelectedId(p.id)
+              setCreating(false)
+            }}
+            className={cn(
+              "px-3 py-1.5 rounded-lg border text-sm font-medium transition-colors",
+              selectedId === p.id && !creating ? "bg-primary text-primary-foreground border-primary" : "border-border hover:bg-muted text-foreground",
+            )}
           >
             {p.title} - {formatDate(p.program_date)}
           </button>
         ))}
-        <Button
-          size="sm"
-          variant={creating ? "default" : "outline"}
-          onClick={() => { setCreating(true); setSelectedProgramId("") }}
-          className="gap-1.5"
-        >
+        <Button size="sm" variant={creating ? "default" : "outline"} onClick={() => setCreating(true)} className="gap-1.5">
           <Plus className="h-4 w-4" /> Novo programa
         </Button>
       </div>
 
-      {creating && (
-        <div className="flex flex-col gap-3">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div className="flex flex-col gap-1">
-              <label className="text-sm font-medium text-foreground">Titulo</label>
-              <Input value={newTitle} onChange={(e) => setNewTitle(e.target.value)} placeholder="Ex: Culto de Pascoa" />
-            </div>
-            <div className="flex flex-col gap-1">
-              <label className="text-sm font-medium text-foreground">Data</label>
-              <Input type="date" value={newDate} onChange={(e) => setNewDate(e.target.value)} />
-            </div>
-            <div className="flex flex-col gap-1">
-              <label className="text-sm font-medium text-foreground">Dirigente</label>
-              <Input value={newLeader} onChange={(e) => setNewLeader(e.target.value)} placeholder="Nome do dirigente" />
-            </div>
-          </div>
-
-          <div className="w-full rounded-lg border border-border shadow-sm bg-card overflow-hidden">
-            <div className="w-full px-3 py-3 text-center text-sm md:text-base font-bold uppercase tracking-wide" style={{ backgroundColor: specialColor, color: "#ffffff" }}>
-              {newTitle || "PROGRAMA ESPECIAL"}{newDate ? ` - ${formatDate(newDate)}` : ""}{newLeader ? ` - ${newLeader}` : ""}
-            </div>
-
-            <div className="hidden md:grid grid-cols-[40px_80px_80px_1fr_250px_40px] lg:grid-cols-[40px_100px_100px_1fr_300px_40px]" style={{ backgroundColor: specialColorLight }}>
-              <div></div>
-              <div className="px-3 py-2 text-left text-xs font-bold uppercase tracking-wider text-white">Horário</div>
-              <div className="px-3 py-2 text-left text-xs font-bold uppercase tracking-wider text-white">Tempo</div>
-              <div className="px-3 py-2 text-left text-xs font-bold uppercase tracking-wider text-white">Atividade</div>
-              <div className="px-3 py-2 text-left text-xs font-bold uppercase tracking-wider text-white">Responsável</div>
-              <div></div>
-            </div>
-
-            <div className="flex flex-col">
-              {newItems.map((item, idx) => (
-                <div key={idx} className="flex flex-col md:grid md:grid-cols-[40px_80px_80px_1fr_250px_40px] lg:grid-cols-[40px_100px_100px_1fr_300px_40px] border-b border-[#c4b8d4] p-3 md:p-0 gap-2 md:gap-0 relative group" style={{ backgroundColor: idx % 2 === 0 ? "#e8dff0" : "#f0eaf6" }}>
-                  <div className="hidden md:flex items-center justify-center">
-                    <button type="button" onClick={() => handleAddNewRowBelow(idx)} className="p-1 rounded hover:bg-white/50 text-[#6b4f8a] transition-colors" title="Adicionar linha abaixo">
-                      <Plus className="h-4 w-4" />
-                    </button>
-                  </div>
-
-                  <div className="flex flex-col gap-2 md:hidden">
-                    <div className="flex items-center justify-between">
-                      <div className="flex gap-2 items-center flex-1 pr-2">
-                         <div className="w-20"><input type="text" value={item.time} onChange={(e) => handleNewItemChange(idx, "time", e.target.value)} placeholder="19:00" className="w-full text-xs md:text-sm py-1.5 px-2 rounded border border-dashed border-gray-300 bg-white/40 text-left outline-none focus:ring-1 focus:ring-purple-400" /></div>
-                         <div className="w-20"><input type="text" value={item.duration} onChange={(e) => handleNewItemChange(idx, "duration", e.target.value)} onBlur={(e) => handleNewItemChange(idx, "duration", formatDurationInput(e.target.value))} placeholder="15 min" className="w-full text-xs md:text-sm py-1.5 px-2 rounded border border-dashed border-gray-300 bg-white/40 text-left outline-none focus:ring-1 focus:ring-purple-400" /></div>
-                      </div>
-                      <div className="flex gap-1">
-                        <button type="button" onClick={() => handleAddNewRowBelow(idx)} className="p-1.5 rounded-md bg-white/50 text-[#6b4f8a]">
-                          <Plus className="h-4 w-4" />
-                        </button>
-                        {newItems.length > 1 && (
-                          <button type="button" onClick={() => setNewItems(newItems.filter((_, i) => i !== idx))} className="p-1.5 rounded-md bg-white/50 text-destructive">
-                            <Trash2 className="h-4 w-4" />
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="hidden md:flex px-1 md:px-2 py-1 items-center">
-                    <input type="text" value={item.time} onChange={(e) => handleNewItemChange(idx, "time", e.target.value)} placeholder="19:00" className="w-full text-xs md:text-sm py-1.5 px-2 rounded border border-dashed border-gray-300 bg-white/40 text-left outline-none focus:ring-1 focus:ring-purple-400" />
-                  </div>
-                  <div className="hidden md:flex px-1 md:px-2 py-1 items-center">
-                    <input type="text" value={item.duration} onChange={(e) => handleNewItemChange(idx, "duration", e.target.value)} onBlur={(e) => handleNewItemChange(idx, "duration", formatDurationInput(e.target.value))} placeholder="15 min" className="w-full text-xs md:text-sm py-1.5 px-2 rounded border border-dashed border-gray-300 bg-white/40 text-left outline-none focus:ring-1 focus:ring-purple-400" />
-                  </div>
-                  
-                  <div className="w-full md:w-auto md:px-2 py-1 flex items-center">
-                    <input type="text" value={item.activity} onChange={(e) => handleNewItemChange(idx, "activity", e.target.value)} placeholder="Atividade" className="w-full text-xs md:text-sm py-1.5 px-2 rounded border border-dashed border-gray-300 bg-white/40 text-left outline-none focus:ring-1 focus:ring-purple-400" />
-                  </div>
-                  
-                  <div className="w-full md:w-auto md:px-2 py-1 flex items-center">
-                    <input type="text" value={item.responsible} onChange={(e) => handleNewItemChange(idx, "responsible", e.target.value)} placeholder="Responsável" className="w-full text-xs md:text-sm py-1.5 px-2 rounded border border-dashed border-gray-300 bg-white/40 text-left outline-none focus:ring-1 focus:ring-purple-400" />
-                  </div>
-
-                  <div className="hidden md:flex items-center justify-center">
-                    {newItems.length > 1 && (
-                      <button type="button" onClick={() => setNewItems(newItems.filter((_, i) => i !== idx))} className="text-destructive hover:text-destructive/80 p-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                const last = newItems[newItems.length - 1]
-                const nextTime = last ? calcNextTime(last.time || "", last.duration || "") : ""
-                setNewItems([...newItems, { section: "Especial", time: nextTime, duration: "", activity: "", responsible: "", sort_order: newItems.length }])
-              }}
-              className="w-full py-2 text-xs font-medium text-purple-700 hover:bg-purple-50 border-t border-border flex items-center justify-center gap-1 transition-colors"
-            >
-              <Plus className="h-3.5 w-3.5" /> Adicionar linha
-            </button>
-          </div>
-
-          <div className="flex gap-2">
-            <Button onClick={handleCreateProgram} disabled={saving}>
-              {saving ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
-              Salvar Programa
-            </Button>
-            <Button variant="outline" onClick={() => setCreating(false)}>Cancelar</Button>
-          </div>
-        </div>
-      )}
-
-      {selectedProgram && !creating && (
-        <>
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-            <p className="text-xs md:text-sm text-muted-foreground">Todos os campos são editáveis. Use as setas para reordenar.</p>
-            <div className="flex gap-2 self-start sm:self-auto flex-wrap">
-              <ClearButton clearing={clearing} onClick={handleClearAll} />
-              <Button onClick={handleDeleteProgram} size="sm" variant="outline" className="gap-1.5 border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive bg-transparent">
-                <Trash2 className="h-4 w-4" /> Excluir
-              </Button>
-              <ExportButton exporting={exporting} onClick={handleExportPNG} />
-            </div>
-          </div>
-
-          <div ref={tableRef} className="w-full rounded-lg border border-border shadow-sm bg-card overflow-hidden">
-            <div className="w-full px-3 py-3 text-center text-sm md:text-base font-bold uppercase tracking-wide flex items-center justify-center flex-wrap gap-1" style={{ backgroundColor: specialColor, color: "#ffffff" }}>
-              {editingTitle ? (
-                <span className="inline-flex items-center gap-1">
-                  <input value={titleValue} onChange={(e) => setTitleValue(e.target.value)} onBlur={handleTitleSave} onKeyDown={(e) => e.key === "Enter" && handleTitleSave()} autoFocus className="bg-white/20 border border-white/40 rounded px-2 py-0.5 text-sm w-40 text-white placeholder-white/60 outline-none" />
-                  {savingField === "title" && <Loader2 className="h-3 w-3 animate-spin" />}
-                </span>
-              ) : (
-                <button onClick={() => setEditingTitle(true)} className="hover:bg-white/10 px-2 py-0.5 rounded inline-flex items-center gap-1">
-                  {selectedProgram.title} <Pencil className="h-3 w-3 opacity-60" />
-                </button>
-              )}
-              {" - "}
-              {editingDate ? (
-                <span className="inline-flex items-center gap-1">
-                  <input type="date" value={dateValue} onChange={(e) => setDateValue(e.target.value)} onBlur={handleDateSave} autoFocus className="bg-white/20 border border-white/40 rounded px-2 py-0.5 text-sm text-white outline-none" />
-                  {savingField === "date" && <Loader2 className="h-3 w-3 animate-spin" />}
-                </span>
-              ) : (
-                <button onClick={() => setEditingDate(true)} className="hover:bg-white/10 px-2 py-0.5 rounded inline-flex items-center gap-1">
-                  {formatDate(selectedProgram.program_date)} <Pencil className="h-3 w-3 opacity-60" />
-                </button>
-              )}
-              {" - "}
-              {editingLeader ? (
-                <span className="inline-flex items-center gap-1">
-                  <input value={leaderValue} onChange={(e) => setLeaderValue(e.target.value)} onBlur={handleLeaderSave} onKeyDown={(e) => e.key === "Enter" && handleLeaderSave()} autoFocus className="bg-white/20 border border-white/40 rounded px-2 py-0.5 text-sm w-40 text-white placeholder-white/60 outline-none" placeholder="Dirigente" />
-                  {savingField === "leader" && <Loader2 className="h-3 w-3 animate-spin" />}
-                </span>
-              ) : (
-                <button onClick={() => setEditingLeader(true)} className="hover:bg-white/10 px-2 py-0.5 rounded inline-flex items-center gap-1">
-                  {selectedProgram.leader || "Dirigente"} <Pencil className="h-3 w-3 opacity-60" />
-                </button>
-              )}
-            </div>
-
-            <div className="hidden md:grid grid-cols-[40px_80px_80px_1fr_250px_40px_40px] lg:grid-cols-[40px_100px_100px_1fr_300px_40px_40px]" style={{ backgroundColor: specialColorLight }}>
-              <div></div>
-              <div className="px-3 py-2 text-left text-xs font-bold uppercase tracking-wider text-white">Horário</div>
-              <div className="px-3 py-2 text-left text-xs font-bold uppercase tracking-wider text-white">Tempo</div>
-              <div className="px-3 py-2 text-left text-xs font-bold uppercase tracking-wider text-white">Atividade</div>
-              <div className="px-3 py-2 text-left text-xs font-bold uppercase tracking-wider text-white">Responsável</div>
-              <div></div>
-              <div></div>
-            </div>
-
-            <div className="flex flex-col">
-              {(selectedProgram.program_items || []).map((item, index) => (
-                <div key={item.id || `esp-${index}`} className="flex flex-col md:grid md:grid-cols-[40px_80px_80px_1fr_250px_40px_40px] lg:grid-cols-[40px_100px_100px_1fr_300px_40px_40px] border-b border-[#c4b8d4] p-3 md:p-0 gap-2 md:gap-0 relative group" style={{ backgroundColor: index % 2 === 0 ? "#e8dff0" : "#f0eaf6" }}>
-                  <div className="hidden md:flex items-center justify-center">
-                    <button type="button" onClick={() => handleAddRowBelow(index)} className="p-1 rounded hover:bg-white/50 text-[#6b4f8a] transition-colors" title="Adicionar linha abaixo">
-                      <Plus className="h-4 w-4" />
-                    </button>
-                  </div>
-
-                  <div className="flex flex-col gap-2 md:hidden">
-                    <div className="flex items-center justify-between">
-                      <div className="flex gap-2 items-center flex-1 pr-2">
-                         <div className="w-20"><EditableCell value={item.time} saving={savingField === `${index}-time`} onSave={(v) => handleCellSave(index, "time", v)} placeholder="Horário" type="time" /></div>
-                         <div className="w-20"><EditableCell value={item.duration} saving={savingField === `${index}-duration`} onSave={(v) => handleCellSave(index, "duration", v)} placeholder="Tempo" type="duration" /></div>
-                      </div>
-                      <div className="flex gap-1">
-                        <button type="button" onClick={() => handleAddRowBelow(index)} className="p-1.5 rounded-md bg-white/50 text-[#6b4f8a]">
-                          <Plus className="h-4 w-4" />
-                        </button>
-                        <button type="button" onClick={() => handleMoveRow(index, "up")} disabled={index === 0} className="p-1.5 rounded-md bg-white/50 text-gray-600 disabled:opacity-30">
-                          <ChevronUp className="h-4 w-4" />
-                        </button>
-                        <button type="button" onClick={() => handleMoveRow(index, "down")} disabled={index === (selectedProgram.program_items || []).length - 1} className="p-1.5 rounded-md bg-white/50 text-gray-600 disabled:opacity-30">
-                          <ChevronDown className="h-4 w-4" />
-                        </button>
-                        <button type="button" onClick={() => handleDeleteRow(index)} className="p-1.5 rounded-md bg-white/50 text-destructive">
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="hidden md:flex px-1 md:px-2 py-1 items-center">
-                    <EditableCell value={item.time} saving={savingField === `${index}-time`} onSave={(v) => handleCellSave(index, "time", v)} placeholder="Horário" type="time" />
-                  </div>
-                  <div className="hidden md:flex px-1 md:px-2 py-1 items-center">
-                    <EditableCell value={item.duration} saving={savingField === `${index}-duration`} onSave={(v) => handleCellSave(index, "duration", v)} placeholder="Tempo" type="duration" />
-                  </div>
-                  
-                  <div className="w-full md:w-auto md:px-2 py-1 flex items-center">
-                    <EditableCell value={item.activity} saving={savingField === `${index}-activity`} onSave={(v) => handleCellSave(index, "activity", v)} placeholder="Atividade" />
-                  </div>
-                  
-                  <div className="w-full md:w-auto md:px-2 py-1 flex items-center">
-                    <EditableCell value={item.responsible} saving={savingField === `${index}-responsible`} onSave={(v) => handleCellSave(index, "responsible", v)} placeholder="Responsável" />
-                  </div>
-
-                  <div className="hidden md:flex items-center justify-center gap-0.5">
-                    <button type="button" onClick={() => handleMoveRow(index, "up")} disabled={index === 0} className="p-0.5 rounded hover:bg-white/60 disabled:opacity-30 disabled:cursor-not-allowed">
-                      <ChevronUp className="h-3.5 w-3.5 text-gray-600" />
-                    </button>
-                    <button type="button" onClick={() => handleMoveRow(index, "down")} disabled={index === (selectedProgram.program_items || []).length - 1} className="p-0.5 rounded hover:bg-white/60 disabled:opacity-30 disabled:cursor-not-allowed">
-                      <ChevronDown className="h-3.5 w-3.5 text-gray-600" />
-                    </button>
-                  </div>
-                  <div className="hidden md:flex items-center justify-center">
-                    <button type="button" onClick={() => handleDeleteRow(index)} className="p-1 rounded hover:bg-white/50 text-destructive/70 hover:text-destructive transition-colors opacity-0 group-hover:opacity-100" title="Excluir linha">
-                      <Trash2 className="h-4 w-4" />
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-            <button type="button" onClick={handleAddRow} className="w-full py-2 text-xs font-medium text-purple-700 hover:bg-purple-50 border-t border-border flex items-center justify-center gap-1 transition-colors">
-              <Plus className="h-3.5 w-3.5" /> Adicionar linha
-            </button>
-          </div>
-        </>
+      {creating ? (
+        <CreateSpecialProgram
+          config={config}
+          onCancel={() => setCreating(false)}
+          onCreated={async (id) => {
+            setCreating(false)
+            setSelectedId(id)
+            await mutateList()
+            notifyChange("programs", id)
+          }}
+        />
+      ) : !programs ? (
+        <LoadingState />
+      ) : programs.length === 0 ? (
+        <EmptyState text='Nenhum programa especial. Clique em "Novo programa" para criar.' />
+      ) : (
+        selectedId && <ProgramEditor programId={selectedId} config={config} onDeleteProgram={handleDeleteProgram} />
       )}
     </div>
   )
 }
 
-/* ══════════════════════════════════
-   Shared Components
-   ══════════════════════════════════ */
+function CreateSpecialProgram({ config, onCancel, onCreated }: { config: TabConfig; onCancel: () => void; onCreated: (id: string) => void }) {
+  const theme = config.sections[0].theme
+  const [title, setTitle] = useState("")
+  const [date, setDate] = useState("")
+  const [leader, setLeader] = useState("")
+  const [items, setItems] = useState<ProgramItem[]>([emptySpecialItem()])
+  const [saving, setSaving] = useState(false)
 
-function formatDate(dateStr: string) {
-  const d = new Date(dateStr + "T12:00:00")
-  return d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", year: "2-digit" })
+  function change(idx: number, field: ItemField, raw: string) {
+    let value = raw
+    if (field === "time") value = formatTimeInput(raw)
+    if (field === "duration") value = raw.replace(/\D/g, "")
+    const next = items.map((item, i) => (i === idx ? { ...item, [field]: value } : item))
+    setItems(field === "time" || field === "duration" ? cascadeTimes(next, idx) : next)
+  }
+
+  function finalize(idx: number, field: "time" | "duration") {
+    const item = items[idx]
+    const value = field === "time" ? normalizeTime(item.time) : formatDurationInput(item.duration)
+    const next = items.map((it, i) => (i === idx ? { ...it, [field]: value } : it))
+    setItems(cascadeTimes(next, idx))
+  }
+
+  function addBelow(idx: number) {
+    const current = items[idx]
+    const next = [...items]
+    next.splice(idx + 1, 0, emptySpecialItem(calcNextTime(current.time, current.duration)))
+    setItems(next)
+  }
+
+  async function handleCreate() {
+    if (!title.trim()) return toast.error("Preencha o título")
+    if (!date) return toast.error("Preencha a data")
+    setSaving(true)
+    try {
+      const res = await fetch("/api/programs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title: title.trim(), program_date: date, leader, program_type: "especial", items: withSortOrder(items) }),
+      })
+      if (!res.ok) throw new Error()
+      const data = await res.json()
+      toast.success("Programa criado!")
+      onCreated(data.id)
+    } catch {
+      toast.error("Erro ao criar programa")
+    }
+    setSaving(false)
+  }
+
+  const inputCls = "w-full text-xs md:text-sm py-1.5 px-2 rounded border border-dashed border-gray-300 bg-white/40 text-left outline-none focus:ring-1 focus:ring-purple-400 text-gray-800"
+
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <label className="flex flex-col gap-1 text-sm font-medium text-foreground">
+          Título
+          <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Ex: Culto de Páscoa" />
+        </label>
+        <label className="flex flex-col gap-1 text-sm font-medium text-foreground">
+          Data
+          <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+        </label>
+        <label className="flex flex-col gap-1 text-sm font-medium text-foreground">
+          Dirigente
+          <Input value={leader} onChange={(e) => setLeader(e.target.value)} placeholder="Nome do dirigente" />
+        </label>
+      </div>
+
+      <div className="w-full rounded-lg border border-border shadow-sm bg-card overflow-hidden">
+        <div className="w-full px-3 py-3 text-center text-sm md:text-base font-bold uppercase tracking-wide text-white" style={{ backgroundColor: config.headerColor }}>
+          {title || "Programa especial"}
+          {date ? ` - ${formatDate(date)}` : ""}
+          {leader ? ` - ${leader}` : ""}
+        </div>
+        <ColumnHeader label="Atividade" theme={theme} canMove={false} />
+        {items.map((item, idx) => {
+          const time = <input type="text" inputMode="numeric" value={item.time} onChange={(e) => change(idx, "time", e.target.value)} onBlur={() => finalize(idx, "time")} placeholder="19:00" className={inputCls} aria-label="Horário" />
+          const duration = <input type="text" inputMode="numeric" value={item.duration} onChange={(e) => change(idx, "duration", e.target.value)} onBlur={() => finalize(idx, "duration")} placeholder="15 min" className={inputCls} aria-label="Tempo" />
+          const remove = items.length > 1 && (
+            <button type="button" onClick={() => setItems(items.filter((_, i) => i !== idx))} className="p-1.5 rounded-md text-destructive hover:bg-white/50" aria-label="Excluir linha">
+              <Trash2 className="h-4 w-4" />
+            </button>
+          )
+          return (
+            <div key={idx} className={cn("flex flex-col gap-2 p-3 md:p-0 md:gap-0 border-b", GRID_BASIC)} style={{ backgroundColor: theme.rowColors[idx % 2], borderColor: theme.borderColor }}>
+              <div className="hidden md:flex items-center justify-center">
+                <button type="button" onClick={() => addBelow(idx)} className="p-1 rounded hover:bg-white/50" style={{ color: theme.accent }} aria-label="Adicionar linha abaixo">
+                  <Plus className="h-4 w-4" />
+                </button>
+              </div>
+              <div className="flex items-center justify-between md:hidden">
+                <div className="flex gap-2 items-center flex-1 pr-2">
+                  <div className="w-20">{time}</div>
+                  <div className="w-20">{duration}</div>
+                </div>
+                <div className="flex gap-1">
+                  <button type="button" onClick={() => addBelow(idx)} className="p-1.5 rounded-md bg-white/50" style={{ color: theme.accent }} aria-label="Adicionar linha abaixo">
+                    <Plus className="h-4 w-4" />
+                  </button>
+                  {remove}
+                </div>
+              </div>
+              <div className="hidden md:flex px-2 py-1 items-center">{time}</div>
+              <div className="hidden md:flex px-2 py-1 items-center">{duration}</div>
+              <div className="md:px-2 py-1 flex items-center">
+                <input type="text" value={item.activity} onChange={(e) => change(idx, "activity", e.target.value)} placeholder="Atividade" className={inputCls} />
+              </div>
+              <div className="md:px-2 py-1 flex items-center">
+                <input type="text" value={item.responsible} onChange={(e) => change(idx, "responsible", e.target.value)} placeholder="Responsável" className={inputCls} />
+              </div>
+              <div className="hidden md:flex items-center justify-center">{remove}</div>
+            </div>
+          )
+        })}
+        <button
+          type="button"
+          onClick={() => addBelow(items.length - 1)}
+          className="w-full py-2 text-xs font-medium hover:bg-muted border-t border-border flex items-center justify-center gap-1 transition-colors"
+          style={{ color: theme.accent }}
+        >
+          <Plus className="h-3.5 w-3.5" /> Adicionar linha
+        </button>
+      </div>
+
+      <div className="flex gap-2">
+        <Button onClick={handleCreate} disabled={saving}>
+          {saving && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
+          Salvar Programa
+        </Button>
+        <Button variant="outline" onClick={onCancel}>
+          Cancelar
+        </Button>
+      </div>
+    </div>
+  )
 }
+
+/* ══════════════════════════════════
+   Componentes compartilhados
+   ══════════════════════════════════ */
 
 function LoadingState() {
   return (
@@ -1492,22 +875,12 @@ function LoadingState() {
   )
 }
 
-function ClearButton({ clearing, onClick }: { clearing: boolean; onClick: () => void }) {
-  return (
-    <Button onClick={onClick} disabled={clearing} size="sm" variant="outline" className="gap-1.5 border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive bg-transparent">
-      {clearing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Eraser className="h-4 w-4" />}
-      Limpar
-    </Button>
-  )
+function ErrorState() {
+  return <div className="text-center py-12 text-destructive text-sm">Não foi possível carregar o programa. Verifique sua conexão e tente novamente.</div>
 }
 
-function ExportButton({ exporting, onClick }: { exporting: boolean; onClick: () => void }) {
-  return (
-    <Button onClick={onClick} disabled={exporting} size="sm" className="gap-1.5">
-      {exporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
-      Exportar PNG
-    </Button>
-  )
+function EmptyState({ text }: { text: string }) {
+  return <div className="text-center py-12 text-muted-foreground text-sm">{text}</div>
 }
 
 function ProgramSelector({ programs, selectedId, onSelect }: { programs: ProgramListItem[]; selectedId: string; onSelect: (id: string) => void }) {
@@ -1518,11 +891,10 @@ function ProgramSelector({ programs, selectedId, onSelect }: { programs: Program
           key={p.id}
           type="button"
           onClick={() => onSelect(p.id)}
-          className={`px-3 py-1.5 rounded-lg border text-sm font-medium transition-colors ${
-            selectedId === p.id
-              ? "bg-primary text-primary-foreground border-primary"
-              : "border-border hover:bg-muted text-foreground"
-          }`}
+          className={cn(
+            "px-3 py-1.5 rounded-lg border text-sm font-medium transition-colors",
+            selectedId === p.id ? "bg-primary text-primary-foreground border-primary" : "border-border hover:bg-muted text-foreground",
+          )}
         >
           {formatDate(p.program_date)}
         </button>
@@ -1531,168 +903,163 @@ function ProgramSelector({ programs, selectedId, onSelect }: { programs: Program
   )
 }
 
-function ColumnHeaders({ color }: { color: string }) {
-  return (
-    <tr>
-      <th className="w-[40px]" style={{ backgroundColor: color }}></th>
-      <th className="px-2 md:px-3 py-2 text-left text-[11px] md:text-xs font-bold uppercase tracking-wider w-[80px] md:w-[100px]" style={{ backgroundColor: color, color: "#ffffff" }}>Horário</th>
-      <th className="px-2 md:px-3 py-2 text-left text-[11px] md:text-xs font-bold uppercase tracking-wider w-[80px] md:w-[100px]" style={{ backgroundColor: color, color: "#ffffff" }}>Tempo</th>
-      <th className="px-2 md:px-3 py-2 text-left text-[11px] md:text-xs font-bold uppercase tracking-wider" style={{ backgroundColor: color, color: "#ffffff" }}>Atividade</th>
-      <th className="px-2 md:px-3 py-2 text-left text-[11px] md:text-xs font-bold uppercase tracking-wider w-[140px] md:w-[300px]" style={{ backgroundColor: color, color: "#ffffff" }}>Responsável</th>
-      <th className="w-[40px]" style={{ backgroundColor: color }}></th>
-    </tr>
-  )
-}
-
-function HeaderEditable({
-  title, date, leader, editingDate, editingLeader, dateValue, leaderValue, savingField,
-  setEditingDate, setEditingLeader, setDateValue, setLeaderValue, handleDateSave, handleLeaderSave,
+/** Campo editável do cabeçalho colorido (título, data, dirigente). */
+function HeaderField({
+  value,
+  display,
+  placeholder,
+  type = "text",
+  onSave,
 }: {
-  title: string; date: string; leader: string
-  editingDate: boolean; editingLeader: boolean; dateValue: string; leaderValue: string; savingField: string
-  setEditingDate: (v: boolean) => void; setEditingLeader: (v: boolean) => void
-  setDateValue: (v: string) => void; setLeaderValue: (v: string) => void
-  handleDateSave: () => void; handleLeaderSave: () => void
+  value: string
+  display?: string
+  placeholder: string
+  type?: "text" | "date"
+  onSave: (value: string) => Promise<boolean>
 }) {
+  const [editing, setEditing] = useState(false)
+  const [local, setLocal] = useState(value)
+  const [saving, setSaving] = useState(false)
+
+  // Só sincroniza com o servidor quando não está editando (não apaga o que a pessoa está digitando).
+  useEffect(() => {
+    if (!editing) setLocal(value)
+  }, [value, editing])
+
+  async function save() {
+    if (saving) return
+    if (local === value) {
+      setEditing(false)
+      return
+    }
+    setSaving(true)
+    const ok = await onSave(local)
+    setSaving(false)
+    if (ok) setEditing(false)
+  }
+
+  if (!editing) {
+    return (
+      <button type="button" onClick={() => setEditing(true)} className="inline-flex items-center gap-1 px-2 py-0.5 rounded hover:bg-white/15 transition-colors border border-dashed border-white/40">
+        <span>{display || value || placeholder}</span>
+        <Pencil className="h-3 w-3 opacity-70" />
+      </button>
+    )
+  }
+
   return (
-    <div className="flex items-center justify-center gap-1 flex-wrap">
-      <span>{title} -</span>
-      {editingDate ? (
-        <span className="flex items-center gap-1">
-          <input type="date" value={dateValue} onChange={(e) => setDateValue(e.target.value)} className="h-7 text-sm px-2 rounded border border-white/40 bg-white/15 text-white outline-none" onKeyDown={(e) => { if (e.key === "Enter") handleDateSave(); if (e.key === "Escape") setEditingDate(false) }} autoFocus />
-          <button type="button" onClick={handleDateSave} className="p-1 rounded hover:bg-white/20" disabled={savingField === "date"}>
-            {savingField === "date" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
-          </button>
-        </span>
-      ) : (
-        <button type="button" onClick={() => setEditingDate(true)} className="inline-flex items-center gap-1 px-2 py-0.5 rounded hover:bg-white/15 transition-colors border border-dashed border-white/40">
-          <span>{formatDate(date)}</span>
-          <Pencil className="h-3 w-3 opacity-70" />
-        </button>
-      )}
-      <span>-</span>
-      {editingLeader ? (
-        <span className="flex items-center gap-1">
-          <input type="text" value={leaderValue} onChange={(e) => setLeaderValue(e.target.value)} className="h-7 w-44 md:w-52 text-sm px-2 rounded border border-white/40 bg-white/15 text-white placeholder:text-white/50 outline-none" placeholder="Dirigentes" onKeyDown={(e) => { if (e.key === "Enter") handleLeaderSave(); if (e.key === "Escape") setEditingLeader(false) }} autoFocus />
-          <button type="button" onClick={handleLeaderSave} className="p-1 rounded hover:bg-white/20" disabled={savingField === "leader"}>
-            {savingField === "leader" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
-          </button>
-        </span>
-      ) : (
-        <button type="button" onClick={() => setEditingLeader(true)} className="inline-flex items-center gap-1 px-2 py-0.5 rounded hover:bg-white/15 transition-colors border border-dashed border-white/40">
-          <span>{leader || "Definir dirigentes"}</span>
-          <Pencil className="h-3 w-3 opacity-70" />
-        </button>
-      )}
-    </div>
+    <span className="flex items-center gap-1">
+      <input
+        type={type}
+        value={local}
+        onChange={(e) => setLocal(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") save()
+          if (e.key === "Escape") {
+            setLocal(value)
+            setEditing(false)
+          }
+        }}
+        placeholder={placeholder}
+        className={cn("h-7 text-sm px-2 rounded border border-white/40 bg-white/15 text-white placeholder:text-white/50 outline-none normal-case", type === "text" && "w-44 md:w-56")}
+        autoFocus
+      />
+      <button type="button" onClick={save} className="p-1 rounded hover:bg-white/20" disabled={saving} aria-label="Salvar">
+        {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
+      </button>
+    </span>
   )
 }
 
-/* Editable cell for Domingo/Quarta where all fields are editable */
+/** Célula editável das linhas do programa. */
 function EditableCell({
-  value, saving, onSave, placeholder, type,
+  value,
+  onSave,
+  placeholder,
+  type,
+  align = "left",
+  accent,
+  disabled,
 }: {
-  value: string; saving: boolean; onSave: (v: string) => void; placeholder: string; type?: "time" | "duration"
+  value: string
+  onSave: (v: string) => void
+  placeholder: string
+  type?: "time" | "duration"
+  align?: "left" | "center"
+  accent?: string
+  disabled?: boolean
 }) {
   const [localValue, setLocalValue] = useState(value)
   const [editing, setEditing] = useState(false)
+  const finishedRef = useRef(false)
 
-  useEffect(() => { setLocalValue(value) }, [value])
+  // Atualizações de outros dispositivos chegam aqui; não sobrescreve enquanto a pessoa digita.
+  useEffect(() => {
+    if (!editing) setLocalValue(value)
+  }, [value, editing])
 
-  function handleSave() {
-    let finalValue = localValue
-    if (type === "time") finalValue = formatTimeInput(localValue)
-    if (type === "duration") finalValue = formatDurationInput(localValue)
-    
-    if (finalValue !== value) onSave(finalValue)
+  function startEditing() {
+    finishedRef.current = false
+    setEditing(true)
+  }
+
+  function finish(save: boolean) {
+    // Evita salvar duas vezes (Enter/Esc seguidos do blur ao desmontar o input).
+    if (finishedRef.current) return
+    finishedRef.current = true
+    if (save) {
+      let finalValue = localValue.trim()
+      if (type === "time") finalValue = normalizeTime(finalValue)
+      if (type === "duration") finalValue = formatDurationInput(finalValue)
+      if (finalValue !== (value || "")) onSave(finalValue)
+    } else {
+      setLocalValue(value)
+    }
     setEditing(false)
   }
 
+  const alignCls = align === "center" ? "text-center justify-center" : "text-left justify-start"
+  const borderStyle = accent ? { borderColor: `${accent}66` } : undefined
+
   if (!editing) {
-    const displayValue = type === "time" ? formatTimeInput(value) : type === "duration" ? formatDurationInput(value) : value
+    const displayValue = type === "duration" ? formatDurationInput(value) : value
     return (
       <button
         type="button"
-        onClick={() => setEditing(true)}
-        className="w-full text-left text-xs md:text-sm py-1.5 px-2 rounded border border-dashed border-gray-300 hover:bg-white/60 transition-all min-h-[34px] flex items-center justify-start gap-1 bg-white/40"
-        style={{ color: "#2d3748" }}
+        onClick={startEditing}
+        disabled={disabled}
+        className={cn("w-full text-xs md:text-sm py-1.5 px-2 rounded border border-dashed border-gray-300 hover:bg-white/60 transition-all min-h-[34px] flex items-center gap-1 bg-white/40 text-[#2d3748] disabled:cursor-wait", alignCls)}
+        style={borderStyle}
       >
         {displayValue ? (
-          <span className="flex items-center gap-1">{displayValue}<Pencil className="h-3 w-3 opacity-40 shrink-0" /></span>
+          <span className="flex items-center gap-1 min-w-0">
+            <span className="break-words">{displayValue}</span>
+            <Pencil className="h-3 w-3 opacity-40 shrink-0" />
+          </span>
         ) : (
-          <span className="text-gray-400 italic flex items-center gap-1"><Pencil className="h-3 w-3" />{placeholder}</span>
+          <span className="text-gray-400 italic flex items-center gap-1">
+            <Pencil className="h-3 w-3" />
+            {placeholder}
+          </span>
         )}
       </button>
     )
   }
 
   return (
-    <div className="flex items-center gap-1">
-      <input
-        type="text"
-        value={localValue}
-        onChange={(e) => {
-          let val = e.target.value
-          if (type === "time") val = formatTimeInput(val)
-          setLocalValue(val)
-        }}
-        onBlur={handleSave}
-        onKeyDown={(e) => { if (e.key === "Enter") handleSave(); if (e.key === "Escape") { setLocalValue(value); setEditing(false) } }}
-        className="w-full text-xs md:text-sm py-1.5 px-2 rounded border border-gray-400 bg-white outline-none focus:ring-1 focus:ring-blue-400 text-left"
-        autoFocus
-        disabled={saving}
-      />
-      {saving && <Loader2 className="h-3.5 w-3.5 text-muted-foreground animate-spin shrink-0" />}
-    </div>
-  )
-}
-
-/* ResponsibleCell for Sabado (only responsible editable) */
-function ResponsibleCell({
-  item, saving, onSave, colorScheme,
-}: {
-  item: ProgramItem; saving: boolean; onSave: (id: string, value: string) => void; colorScheme: "blue" | "green"
-}) {
-  const [value, setValue] = useState(item.responsible)
-  const [editing, setEditing] = useState(false)
-
-  useEffect(() => { setValue(item.responsible) }, [item.responsible])
-
-  function handleSave() {
-    if (value !== item.responsible && item.id) onSave(item.id, value)
-    setEditing(false)
-  }
-
-  const borderColor = colorScheme === "blue" ? "border-[#3b5998]/40" : "border-[#5a7a3a]/40"
-  const hoverBg = colorScheme === "blue" ? "hover:bg-[#3b5998]/10" : "hover:bg-[#5a7a3a]/10"
-  const focusBorder = colorScheme === "blue" ? "focus:border-[#3b5998]" : "focus:border-[#5a7a3a]"
-  const focusRing = colorScheme === "blue" ? "focus:ring-[#3b5998]/30" : "focus:ring-[#5a7a3a]/30"
-
-  if (!editing) {
-    return (
-      <button type="button" onClick={() => setEditing(true)} className={`w-full text-center text-xs md:text-sm py-1.5 px-2 rounded border border-dashed ${borderColor} ${hoverBg} transition-all min-h-[34px] flex items-center justify-center gap-1 bg-white/50`} style={{ color: "#2d3748" }}>
-        {item.responsible ? (
-          <span className="flex items-center gap-1">{item.responsible}<Pencil className="h-3 w-3 opacity-40 shrink-0" /></span>
-        ) : (
-          <span className="text-gray-400 italic flex items-center gap-1"><Pencil className="h-3 w-3" />Preencher</span>
-        )}
-      </button>
-    )
-  }
-
-  return (
-    <div className="flex items-center gap-1">
-      <input
-        type="text"
-        value={value}
-        onChange={(e) => setValue(e.target.value)}
-        onBlur={handleSave}
-        onKeyDown={(e) => { if (e.key === "Enter") handleSave(); if (e.key === "Escape") { setValue(item.responsible); setEditing(false) } }}
-        className={`w-full text-xs md:text-sm py-1.5 px-2 rounded border ${focusBorder} ${focusRing} bg-white outline-none focus:ring-1 text-center`}
-        autoFocus
-        disabled={saving}
-      />
-      {saving && <Loader2 className="h-3.5 w-3.5 text-muted-foreground animate-spin shrink-0" />}
-    </div>
+    <input
+      type="text"
+      inputMode={type ? "numeric" : undefined}
+      value={localValue}
+      onChange={(e) => setLocalValue(type === "time" ? formatTimeInput(e.target.value) : e.target.value)}
+      onBlur={() => finish(true)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") e.currentTarget.blur()
+        if (e.key === "Escape") finish(false)
+      }}
+      placeholder={placeholder}
+      className={cn("w-full text-xs md:text-sm py-1.5 px-2 rounded border border-gray-400 bg-white outline-none focus:ring-1 focus:ring-blue-400 text-gray-800", align === "center" ? "text-center" : "text-left")}
+      autoFocus
+    />
   )
 }

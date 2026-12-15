@@ -19,12 +19,12 @@ export async function GET(request: Request) {
       .limit(10) // Show last 10 changes
 
     if (error) {
-      console.log("[v0] GET history error:", error.message)
+      console.error("[api] GET history error:", error.message)
       return NextResponse.json({ error: error.message }, { status: 500 })
     }
     return NextResponse.json(data)
   } catch (err) {
-    console.log("[v0] GET history exception:", err)
+    console.error("[api] GET history exception:", err)
     return NextResponse.json({ error: "Internal error" }, { status: 500 })
   }
 }
@@ -52,13 +52,13 @@ export async function POST(request: Request) {
       .single()
 
     if (error) {
-      console.log("[v0] POST history error:", error.message)
+      console.error("[api] POST history error:", error.message)
       return NextResponse.json({ error: error.message }, { status: 500 })
     }
 
     return NextResponse.json(data)
   } catch (err) {
-    console.log("[v0] POST history exception:", err)
+    console.error("[api] POST history exception:", err)
     return NextResponse.json({ error: "Internal error" }, { status: 500 })
   }
 }

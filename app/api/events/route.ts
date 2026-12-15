@@ -21,12 +21,12 @@ export async function GET(request: Request) {
     const { data, error } = await query
 
     if (error) {
-      console.log("[v0] GET events error:", error.message, error.code)
+      console.error("[api] GET events error:", error.message, error.code)
       return NextResponse.json({ error: error.message }, { status: 500 })
     }
     return NextResponse.json(data)
   } catch (err) {
-    console.log("[v0] GET events exception:", err)
+    console.error("[api] GET events exception:", err)
     return NextResponse.json({ error: "Internal error" }, { status: 500 })
   }
 }
@@ -56,8 +56,6 @@ export async function POST(request: Request) {
       insertData.is_comissao = true
     }
 
-    console.log("[v0] POST events insertData:", JSON.stringify(insertData))
-
     const { data, error } = await supabase
       .from("events")
       .insert(insertData)
@@ -65,12 +63,12 @@ export async function POST(request: Request) {
       .single()
 
     if (error) {
-      console.log("[v0] POST events error:", error.message, error.code, error.details, error.hint)
+      console.error("[api] POST events error:", error.message, error.code, error.details, error.hint)
       return NextResponse.json({ error: error.message }, { status: 500 })
     }
     return NextResponse.json(data)
   } catch (err) {
-    console.log("[v0] POST events exception:", err)
+    console.error("[api] POST events exception:", err)
     return NextResponse.json({ error: "Internal error" }, { status: 500 })
   }
 }
@@ -108,12 +106,12 @@ export async function PUT(request: Request) {
       .single()
 
     if (error) {
-      console.log("[v0] PUT events error:", error.message, error.code)
+      console.error("[api] PUT events error:", error.message, error.code)
       return NextResponse.json({ error: error.message }, { status: 500 })
     }
     return NextResponse.json(data)
   } catch (err) {
-    console.log("[v0] PUT events exception:", err)
+    console.error("[api] PUT events exception:", err)
     return NextResponse.json({ error: "Internal error" }, { status: 500 })
   }
 }
@@ -129,12 +127,12 @@ export async function DELETE(request: Request) {
     const { error } = await supabase.from("events").delete().eq("id", id)
 
     if (error) {
-      console.log("[v0] DELETE events error:", error.message, error.code)
+      console.error("[api] DELETE events error:", error.message, error.code)
       return NextResponse.json({ error: error.message }, { status: 500 })
     }
     return NextResponse.json({ success: true })
   } catch (err) {
-    console.log("[v0] DELETE events exception:", err)
+    console.error("[api] DELETE events exception:", err)
     return NextResponse.json({ error: "Internal error" }, { status: 500 })
   }
 }

@@ -3,7 +3,8 @@
 import React from "react";
 
 import { useState } from "react";
-import useSWR from "swr";
+import useSWR, { mutate as globalMutate } from "swr";
+import { notifyChange } from "@/lib/realtime";
 import { Calendar, Plus, Pencil, Trash2, AlertTriangle, List, CalendarDays } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -70,6 +71,12 @@ const MONTH_NAMES: Record<number, string> = {
 
 const fetcher = (url: string) => fetch(url).then((r) => r.json());
 
+/** Recarrega todas as listas de eventos (filtrada e a usada para conflitos) e avisa outros dispositivos. */
+function refreshEvents() {
+  globalMutate((key) => typeof key === "string" && key.startsWith("/api/events"));
+  notifyChange("events");
+}
+
 interface Department {
   id: string;
   name: string;
@@ -111,7 +118,7 @@ export function AgendaView() {
     "/api/departments",
     fetcher,
   );
-  const { data: events, mutate } = useSWR<EventItem[]>(
+  const { data: events } = useSWR<EventItem[]>(
     `/api/events?month=${selectedMonth}&year=${selectedYear}&department_id=${selectedDept}`,
     fetcher,
   );
@@ -191,11 +198,11 @@ export function AgendaView() {
 
     if (res.ok) {
       toast.success(editingEvent ? "Evento atualizado!" : "Evento criado!");
-      mutate();
+      refreshEvents();
       setDialogOpen(false);
     } else {
       const errData = await res.json().catch(() => ({}));
-      console.log("[v0] Event save error:", errData);
+      console.error("Event save error:", errData);
       toast.error(`Erro ao salvar: ${errData.error || res.statusText}`);
     }
   }
@@ -204,7 +211,7 @@ export function AgendaView() {
     const res = await fetch(`/api/events?id=${id}`, { method: "DELETE" });
     if (res.ok) {
       toast.success("Evento removido!");
-      mutate();
+      refreshEvents();
     } else {
       toast.error("Erro ao remover evento.");
     }

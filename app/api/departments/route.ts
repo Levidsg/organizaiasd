@@ -10,12 +10,12 @@ export async function GET() {
       .order("name")
 
     if (error) {
-      console.log("[v0] GET departments error:", error.message, error.code)
+      console.error("[api] GET departments error:", error.message, error.code)
       return NextResponse.json({ error: error.message }, { status: 500 })
     }
     return NextResponse.json(data)
   } catch (err) {
-    console.log("[v0] GET departments exception:", err)
+    console.error("[api] GET departments exception:", err)
     return NextResponse.json({ error: "Internal error" }, { status: 500 })
   }
 }
@@ -37,12 +37,12 @@ export async function POST(request: Request) {
       .single()
 
     if (error) {
-      console.log("[v0] POST departments error:", error.message, error.code, error.details)
+      console.error("[api] POST departments error:", error.message, error.code, error.details)
       return NextResponse.json({ error: error.message }, { status: 500 })
     }
     return NextResponse.json(data)
   } catch (err) {
-    console.log("[v0] POST departments exception:", err)
+    console.error("[api] POST departments exception:", err)
     return NextResponse.json({ error: "Internal error" }, { status: 500 })
   }
 }
@@ -65,12 +65,12 @@ export async function PUT(request: Request) {
       .single()
 
     if (error) {
-      console.log("[v0] PUT departments error:", error.message, error.code)
+      console.error("[api] PUT departments error:", error.message, error.code)
       return NextResponse.json({ error: error.message }, { status: 500 })
     }
     return NextResponse.json(data)
   } catch (err) {
-    console.log("[v0] PUT departments exception:", err)
+    console.error("[api] PUT departments exception:", err)
     return NextResponse.json({ error: "Internal error" }, { status: 500 })
   }
 }
@@ -86,12 +86,12 @@ export async function DELETE(request: Request) {
     const { error } = await supabase.from("departments").delete().eq("id", id)
 
     if (error) {
-      console.log("[v0] DELETE departments error:", error.message, error.code)
+      console.error("[api] DELETE departments error:", error.message, error.code)
       return NextResponse.json({ error: error.message }, { status: 500 })
     }
     return NextResponse.json({ success: true })
   } catch (err) {
-    console.log("[v0] DELETE departments exception:", err)
+    console.error("[api] DELETE departments exception:", err)
     return NextResponse.json({ error: "Internal error" }, { status: 500 })
   }
 }

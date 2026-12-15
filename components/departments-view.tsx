@@ -3,7 +3,8 @@
 import React from "react"
 
 import { useState } from "react"
-import useSWR from "swr"
+import useSWR, { mutate as globalMutate } from "swr"
+import { notifyChange } from "@/lib/realtime"
 import { Users, Plus, Pencil, Trash2, Search, LayoutGrid, List } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
@@ -63,10 +64,12 @@ export function DepartmentsView() {
     if (res.ok) {
       toast.success(editing ? "Departamento atualizado!" : "Departamento criado!")
       mutate()
+      globalMutate((key) => typeof key === "string" && key.startsWith("/api/events"))
+      notifyChange("departments")
       setDialogOpen(false)
     } else {
       const errData = await res.json().catch(() => ({}))
-      console.log("[v0] Department save error:", errData)
+      console.error("Department save error:", errData)
       toast.error(`Erro ao salvar: ${errData.error || res.statusText}`)
     }
   }
@@ -76,6 +79,8 @@ export function DepartmentsView() {
     if (res.ok) {
       toast.success("Departamento removido!")
       mutate()
+      globalMutate((key) => typeof key === "string" && key.startsWith("/api/events"))
+      notifyChange("departments")
     } else {
       toast.error("Erro ao remover departamento.")
     }
