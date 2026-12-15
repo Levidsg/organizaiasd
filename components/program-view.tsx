@@ -2,10 +2,17 @@
 
 import { useCallback, useEffect, useRef, useState } from "react"
 import useSWR from "swr"
-import { ClipboardList, Download, Share2, Check, Loader2, Eraser, Plus, Trash2, ChevronUp, ChevronDown, Pencil } from "lucide-react"
+import { ClipboardList, Download, Share2, MoreVertical, User, Check, Loader2, Eraser, Plus, Trash2, ChevronUp, ChevronDown, Pencil } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { cn } from "@/lib/utils"
 import { notifyChange } from "@/lib/realtime"
 import { canShareImages, downloadBlob, exportFileName, renderProgramImage, shareImage, type ExportOptions } from "@/lib/export-program"
@@ -462,8 +469,11 @@ function ProgramEditor({
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <p className="text-xs md:text-sm text-muted-foreground">{config.hint}</p>
-        <div className="flex gap-2 self-start sm:self-auto flex-wrap">
+        <p className="text-xs md:text-sm text-muted-foreground">
+          <span className="sm:hidden">Toque em um campo para editar.</span>
+          <span className="hidden sm:inline">{config.hint}</span>
+        </p>
+        <div className="grid grid-cols-3 gap-2 sm:flex sm:self-auto sm:flex-wrap [&>button]:px-2 sm:[&>button]:px-3">
           <Button onClick={handleClear} disabled={clearing} size="sm" variant="outline" className="gap-1.5 border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive bg-transparent">
             {clearing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Eraser className="h-4 w-4" />}
             Limpar
@@ -475,7 +485,8 @@ function ProgramEditor({
           )}
           <Button onClick={handleExport} disabled={exporting} size="sm" className="gap-1.5">
             {exporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
-            Exportar PNG
+            <span className="sm:hidden">Baixar</span>
+            <span className="hidden sm:inline">Exportar PNG</span>
           </Button>
           <Button onClick={handleShare} disabled={sharing} size="sm" className="gap-1.5 md:hidden bg-[#25D366] hover:bg-[#1ebe5b] text-white">
             {sharing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Share2 className="h-4 w-4" />}
@@ -616,12 +627,11 @@ function ItemRow({
   const pending = !item.id
   const timeCell = <EditableCell value={item.time} onSave={(v) => onSave("time", v)} placeholder="Horário" type="time" disabled={pending} />
   const durationCell = <EditableCell value={item.duration} onSave={(v) => onSave("duration", v)} placeholder="Tempo" type="duration" disabled={pending} />
-  const iconBtn = "p-1.5 rounded-md bg-white/50 disabled:opacity-30"
 
   return (
     <div
       className={cn(
-        "flex flex-col gap-2 p-3 md:p-0 md:gap-0 border-b relative group",
+        "flex flex-col px-2 py-1.5 md:p-0 border-b relative group",
         canMove ? GRID_MOVE : GRID_BASIC,
         pending && "opacity-60",
       )}
@@ -634,40 +644,36 @@ function ItemRow({
         </button>
       </div>
 
-      {/* Mobile: horário, tempo e ações na mesma linha */}
-      <div className="flex items-center justify-between md:hidden">
-        <div className="flex gap-2 items-center flex-1 pr-2">
-          <div className="w-20">{timeCell}</div>
-          <div className="w-20">{durationCell}</div>
+      {/* Celular: horário/tempo à esquerda, atividade/responsável à direita, ações no menu ⋮ */}
+      <div className="flex md:hidden items-start gap-2">
+        <div className="w-[68px] shrink-0 flex flex-col">
+          <EditableCell variant="plain" value={item.time} onSave={(v) => onSave("time", v)} placeholder="Horário" type="time" disabled={pending} className="font-semibold text-[15px]" />
+          <EditableCell variant="plain" value={item.duration} onSave={(v) => onSave("duration", v)} placeholder="Tempo" type="duration" disabled={pending} className="text-xs text-gray-600" />
         </div>
-        <div className="flex gap-1">
-          <button type="button" onClick={onAddBelow} disabled={pending} className={iconBtn} style={{ color: theme.accent }} aria-label="Adicionar linha abaixo">
-            <Plus className="h-4 w-4" />
-          </button>
-          {canMove && (
-            <>
-              <button type="button" onClick={() => onMove("up")} disabled={pending || isFirst} className={cn(iconBtn, "text-gray-600")} aria-label="Mover para cima">
-                <ChevronUp className="h-4 w-4" />
-              </button>
-              <button type="button" onClick={() => onMove("down")} disabled={pending || isLast} className={cn(iconBtn, "text-gray-600")} aria-label="Mover para baixo">
-                <ChevronDown className="h-4 w-4" />
-              </button>
-            </>
-          )}
-          <button type="button" onClick={onDelete} disabled={pending} className={cn(iconBtn, "text-destructive")} aria-label="Excluir linha">
-            <Trash2 className="h-4 w-4" />
-          </button>
+        <div className="flex-1 min-w-0 flex flex-col">
+          <EditableCell variant="plain" value={item.activity} onSave={(v) => onSave("activity", v)} placeholder="Atividade" disabled={pending} className="font-medium text-sm leading-snug" />
+          <EditableCell
+            variant="plain"
+            value={item.responsible}
+            onSave={(v) => onSave("responsible", v)}
+            placeholder="Preencher responsável"
+            icon={<User className="h-3 w-3 shrink-0 opacity-60" />}
+            disabled={pending}
+            className="text-[13px] text-gray-700"
+            accent={theme.accent}
+          />
         </div>
+        <RowMenu pending={pending} canMove={canMove} isFirst={isFirst} isLast={isLast} accent={theme.accent} onAddBelow={onAddBelow} onDelete={onDelete} onMove={onMove} />
       </div>
 
-      <div className="hidden md:flex px-1 md:px-2 py-1 items-center">{timeCell}</div>
-      <div className="hidden md:flex px-1 md:px-2 py-1 items-center">{durationCell}</div>
+      <div className="hidden md:flex px-2 py-1 items-center">{timeCell}</div>
+      <div className="hidden md:flex px-2 py-1 items-center">{durationCell}</div>
 
-      <div className="w-full md:w-auto md:px-2 py-1 flex items-center min-w-0">
+      <div className="hidden md:flex px-2 py-1 items-center min-w-0">
         <EditableCell value={item.activity} onSave={(v) => onSave("activity", v)} placeholder="Atividade" disabled={pending} />
       </div>
 
-      <div className="w-full md:w-auto md:px-2 py-1 flex items-center min-w-0">
+      <div className="hidden md:flex px-2 py-1 items-center min-w-0">
         <EditableCell
           value={item.responsible}
           onSave={(v) => onSave("responsible", v)}
@@ -695,6 +701,56 @@ function ItemRow({
         </button>
       </div>
     </div>
+  )
+}
+
+/** Menu de ações da linha no celular (adicionar, mover, excluir). */
+function RowMenu({
+  pending,
+  canMove,
+  isFirst,
+  isLast,
+  accent,
+  onAddBelow,
+  onDelete,
+  onMove,
+}: {
+  pending: boolean
+  canMove: boolean
+  isFirst: boolean
+  isLast: boolean
+  accent: string
+  onAddBelow: () => void
+  onDelete: () => void
+  onMove: (direction: "up" | "down") => void
+}) {
+  return (
+    <DropdownMenu modal={false}>
+      <DropdownMenuTrigger asChild>
+        <button type="button" disabled={pending} className="-mr-1 h-9 w-9 shrink-0 grid place-items-center rounded-md text-gray-600 active:bg-white/60 disabled:opacity-30" aria-label="Ações da linha">
+          <MoreVertical className="h-[18px] w-[18px]" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-52">
+        <DropdownMenuItem onSelect={onAddBelow} className="gap-2 py-2.5">
+          <Plus className="h-4 w-4" style={{ color: accent }} /> Adicionar linha abaixo
+        </DropdownMenuItem>
+        {canMove && (
+          <>
+            <DropdownMenuItem onSelect={() => onMove("up")} disabled={isFirst} className="gap-2 py-2.5">
+              <ChevronUp className="h-4 w-4" /> Mover para cima
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => onMove("down")} disabled={isLast} className="gap-2 py-2.5">
+              <ChevronDown className="h-4 w-4" /> Mover para baixo
+            </DropdownMenuItem>
+          </>
+        )}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={onDelete} className="gap-2 py-2.5 text-destructive focus:text-destructive">
+          <Trash2 className="h-4 w-4" /> Excluir linha
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }
 
@@ -1038,6 +1094,9 @@ function EditableCell({
   align = "left",
   accent,
   disabled,
+  variant = "boxed",
+  className,
+  icon,
 }: {
   value: string
   onSave: (v: string) => void
@@ -1046,6 +1105,10 @@ function EditableCell({
   align?: "left" | "center"
   accent?: string
   disabled?: boolean
+  /** "plain": texto simples, sem caixa (usado no celular para ocupar menos espaço). */
+  variant?: "boxed" | "plain"
+  className?: string
+  icon?: React.ReactNode
 }) {
   const [localValue, setLocalValue] = useState(value)
   const [editing, setEditing] = useState(false)
@@ -1080,6 +1143,30 @@ function EditableCell({
 
   const alignCls = align === "center" ? "text-center justify-center" : "text-left justify-start"
   const borderStyle = accent ? { borderColor: `${accent}66` } : undefined
+
+  if (!editing && variant === "plain") {
+    const displayValue = type === "duration" ? formatDurationInput(value) : value
+    return (
+      <button
+        type="button"
+        onClick={startEditing}
+        disabled={disabled}
+        className={cn("w-full text-left rounded px-1.5 py-1 min-h-[28px] flex items-center gap-1.5 text-[#1f2937] active:bg-white/70 disabled:cursor-wait", className)}
+      >
+        {displayValue ? (
+          <>
+            {icon}
+            <span className="break-words min-w-0">{displayValue}</span>
+          </>
+        ) : (
+          <span className="italic flex items-center gap-1 opacity-70" style={accent ? { color: accent } : { color: "#9ca3af" }}>
+            <Pencil className="h-3 w-3 shrink-0" />
+            {placeholder}
+          </span>
+        )}
+      </button>
+    )
+  }
 
   if (!editing) {
     const displayValue = type === "duration" ? formatDurationInput(value) : value
@@ -1125,7 +1212,8 @@ function EditableCell({
       className={cn(
         "w-full text-xs md:text-sm py-1.5 px-2 rounded border border-gray-400 bg-white outline-none focus:ring-1 focus:ring-blue-400 text-gray-800",
         align === "center" ? "text-center" : "text-left",
-        type === "duration" && "pr-9",
+        type === "duration" && (variant === "plain" ? "pr-8 px-1.5" : "pr-9"),
+        variant === "plain" && "px-1.5 py-1",
       )}
       autoFocus
     />
@@ -1137,7 +1225,7 @@ function EditableCell({
   return (
     <div className="relative w-full">
       {input}
-      <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-xs md:text-sm text-gray-500">min</span>
+      <span className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 text-xs md:text-sm text-gray-500">min</span>
     </div>
   )
 }

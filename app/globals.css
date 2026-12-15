@@ -198,3 +198,12 @@
     to { opacity: 0; visibility: hidden; }
   }
 }
+
+/* iPhone dá zoom automático em campos com fonte menor que 16px. */
+@media (max-width: 767px) {
+  input,
+  textarea,
+  select {
+    font-size: 16px !important;
+  }
+}
