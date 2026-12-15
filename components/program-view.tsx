@@ -17,6 +17,7 @@ import {
   formatDurationInput,
   formatTimeInput,
   calcNextTime,
+  durationDigits,
   normalizeTime,
   withSortOrder,
   type ItemField,
@@ -735,7 +736,7 @@ function CreateSpecialProgram({ config, onCancel, onCreated }: { config: TabConf
   function change(idx: number, field: ItemField, raw: string) {
     let value = raw
     if (field === "time") value = formatTimeInput(raw)
-    if (field === "duration") value = raw.replace(/\D/g, "")
+    if (field === "duration") value = durationDigits(raw)
     const next = items.map((item, i) => (i === idx ? { ...item, [field]: value } : item))
     setItems(field === "time" || field === "duration" ? cascadeTimes(next, idx) : next)
   }
@@ -802,7 +803,12 @@ function CreateSpecialProgram({ config, onCancel, onCreated }: { config: TabConf
         <ColumnHeader label="Atividade" theme={theme} canMove={false} />
         {items.map((item, idx) => {
           const time = <input type="text" inputMode="numeric" value={item.time} onChange={(e) => change(idx, "time", e.target.value)} onBlur={() => finalize(idx, "time")} placeholder="19:00" className={inputCls} aria-label="Horário" />
-          const duration = <input type="text" inputMode="numeric" value={item.duration} onChange={(e) => change(idx, "duration", e.target.value)} onBlur={() => finalize(idx, "duration")} placeholder="15 min" className={inputCls} aria-label="Tempo" />
+          const duration = (
+            <div className="relative w-full">
+              <input type="text" inputMode="numeric" value={durationDigits(item.duration)} onChange={(e) => change(idx, "duration", e.target.value)} onFocus={(e) => e.currentTarget.select()} onBlur={() => finalize(idx, "duration")} placeholder="15" className={cn(inputCls, "pr-9")} aria-label="Tempo em minutos" />
+              <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-xs md:text-sm text-gray-500">min</span>
+            </div>
+          )
           const remove = items.length > 1 && (
             <button type="button" onClick={() => setItems(items.filter((_, i) => i !== idx))} className="p-1.5 rounded-md text-destructive hover:bg-white/50" aria-label="Excluir linha">
               <Trash2 className="h-4 w-4" />
@@ -1000,6 +1006,8 @@ function EditableCell({
 
   function startEditing() {
     finishedRef.current = false
+    // No tempo, edita só o número: "10 min" vira "10".
+    setLocalValue(type === "duration" ? durationDigits(value) : value)
     setEditing(true)
   }
 
@@ -1046,20 +1054,38 @@ function EditableCell({
     )
   }
 
-  return (
+  const input = (
     <input
       type="text"
       inputMode={type ? "numeric" : undefined}
       value={localValue}
-      onChange={(e) => setLocalValue(type === "time" ? formatTimeInput(e.target.value) : e.target.value)}
+      onChange={(e) => {
+        const raw = e.target.value
+        setLocalValue(type === "time" ? formatTimeInput(raw) : type === "duration" ? durationDigits(raw) : raw)
+      }}
+      onFocus={(e) => type && e.currentTarget.select()}
       onBlur={() => finish(true)}
       onKeyDown={(e) => {
         if (e.key === "Enter") e.currentTarget.blur()
         if (e.key === "Escape") finish(false)
       }}
-      placeholder={placeholder}
-      className={cn("w-full text-xs md:text-sm py-1.5 px-2 rounded border border-gray-400 bg-white outline-none focus:ring-1 focus:ring-blue-400 text-gray-800", align === "center" ? "text-center" : "text-left")}
+      placeholder={type === "duration" ? "0" : placeholder}
+      className={cn(
+        "w-full text-xs md:text-sm py-1.5 px-2 rounded border border-gray-400 bg-white outline-none focus:ring-1 focus:ring-blue-400 text-gray-800",
+        align === "center" ? "text-center" : "text-left",
+        type === "duration" && "pr-9",
+      )}
       autoFocus
     />
+  )
+
+  if (type !== "duration") return input
+
+  // "min" fica fixo ao lado; a pessoa digita só o número.
+  return (
+    <div className="relative w-full">
+      {input}
+      <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-xs md:text-sm text-gray-500">min</span>
+    </div>
   )
 }

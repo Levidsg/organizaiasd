@@ -57,9 +57,13 @@ export function normalizeTime(raw: string): string {
   return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`
 }
 
+/** Só os números do tempo ("15 min" → "15"), no máximo 3 dígitos. É o que aparece ao editar. */
+export function durationDigits(raw: string): string {
+  return (raw || "").replace(/\D/g, "").slice(0, 3)
+}
+
 export function formatDurationInput(raw: string): string {
-  if (!raw) return ""
-  const digits = raw.replace(/\D/g, "")
+  const digits = durationDigits(raw)
   return digits ? `${digits} min` : ""
 }
 
