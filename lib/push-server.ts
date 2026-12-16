@@ -23,7 +23,7 @@ function configure() {
   if (configured !== null) return configured
   const publicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY
   const privateKey = process.env.VAPID_PRIVATE_KEY
-  const subject = process.env.VAPID_SUBJECT || "https://organizaiasd.vercel.app"
+  const subject = process.env.VAPID_SUBJECT || "https://v0-agendaiasd.vercel.app"
   if (!publicKey || !privateKey) {
     console.warn("[push] VAPID não configurado: notificações push desativadas")
     configured = false
