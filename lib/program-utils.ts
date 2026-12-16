@@ -1,0 +1,162 @@
+export interface ProgramItem {
+  id?: string
+  section: string
+  time: string
+  duration: string
+  activity: string
+  responsible: string
+  sort_order: number
+}
+
+export interface Program {
+  id: string
+  title: string
+  program_date: string
+  leader: string
+  program_type: string
+  program_items: ProgramItem[]
+}
+
+export interface ProgramListItem {
+  id: string
+  title: string
+  program_date: string
+  leader: string
+  program_type: string
+}
+
+export type ItemField = "time" | "duration" | "activity" | "responsible"
+
+export const ESCOLA_SABATINA = "Escola Sabatina"
+
+/** Máscara de horário enquanto digita: "910" → "9:10", "0910" → "09:10". */
+export function formatTimeInput(raw: string): string {
+  if (!raw) return ""
+
+  if (raw.includes(":")) {
+    const [h, ...rest] = raw.split(":")
+    const cleanH = h.replace(/\D/g, "").slice(0, 2)
+    const cleanM = rest.join("").replace(/\D/g, "").slice(0, 2)
+    return `${cleanH}:${cleanM}`
+  }
+
+  const digits = raw.replace(/\D/g, "").slice(0, 4)
+  if (digits.length <= 2) return digits
+  if (digits.length === 3) return `${digits.slice(0, 1)}:${digits.slice(1)}`
+  return `${digits.slice(0, 2)}:${digits.slice(2)}`
+}
+
+/** Normaliza um horário final (ao salvar): "9" → "09:00", "9:5" → "09:05". */
+export function normalizeTime(raw: string): string {
+  const masked = formatTimeInput(raw.trim())
+  if (!masked) return ""
+  const [hRaw, mRaw = ""] = masked.split(":")
+  const h = parseInt(hRaw, 10)
+  const m = mRaw === "" ? 0 : parseInt(mRaw, 10)
+  if (isNaN(h) || isNaN(m) || h > 23 || m > 59) return masked
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`
+}
+
+/** Só os números do tempo ("15 min" → "15"), no máximo 3 dígitos. É o que aparece ao editar. */
+export function durationDigits(raw: string): string {
+  return (raw || "").replace(/\D/g, "").slice(0, 3)
+}
+
+export function formatDurationInput(raw: string): string {
+  const digits = durationDigits(raw)
+  return digits ? `${digits} min` : ""
+}
+
+function parseTime(time: string): number | null {
+  const match = time.trim().match(/^(\d{1,2})[h:](\d{2})$/)
+  if (!match) return null
+  return parseInt(match[1], 10) * 60 + parseInt(match[2], 10)
+}
+
+function parseDuration(duration: string): number | null {
+  const mins = parseInt(duration.replace(/\D/g, ""), 10)
+  return isNaN(mins) ? null : mins
+}
+
+/** Horário de início + duração → horário seguinte ("09:00" + "10 min" → "09:10"). */
+export function calcNextTime(time: string, duration: string): string {
+  const start = parseTime(time || "")
+  const dur = parseDuration(duration || "")
+  if (start === null || dur === null) return ""
+  const total = (start + dur) % (24 * 60)
+  return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`
+}
+
+/** Linhas da mesma "seção de horário" encadeiam horários entre si (Escola Sabatina tem horário próprio). */
+function timeGroup(item: ProgramItem) {
+  return item.section === ESCOLA_SABATINA ? "escola" : "main"
+}
+
+/**
+ * Recalcula em cascata os horários a partir da linha `fromIndex`:
+ * horário da próxima linha = horário desta + duração desta.
+ * Para quando falta horário/duração, quando muda de seção ou quando
+ * o horário já está correto (o resto da lista não depende desta mudança).
+ */
+export function cascadeTimes(items: ProgramItem[], fromIndex: number): ProgramItem[] {
+  if (fromIndex < 0) return items
+  const result = [...items]
+  for (let i = fromIndex; i < result.length - 1; i++) {
+    const current = result[i]
+    const next = result[i + 1]
+    if (timeGroup(current) !== timeGroup(next)) break
+    const nextTime = calcNextTime(current.time, current.duration)
+    if (!nextTime || nextTime === next.time) break
+    result[i + 1] = { ...next, time: nextTime }
+  }
+  return result
+}
+
+export function withSortOrder(items: ProgramItem[]): ProgramItem[] {
+  return items.map((item, i) => (item.sort_order === i ? item : { ...item, sort_order: i }))
+}
+
+export interface ItemsDiff {
+  updates: (Partial<ProgramItem> & { id: string })[]
+  inserts: ProgramItem[]
+  deletes: string[]
+}
+
+const DIFF_FIELDS = ["section", "time", "duration", "activity", "responsible", "sort_order"] as const
+
+/** Diferença mínima entre duas versões da lista: só envia o que mudou (evita sobrescrever edições de outras pessoas). */
+export function diffItems(before: ProgramItem[], after: ProgramItem[]): ItemsDiff {
+  const beforeById = new Map(before.filter((i) => i.id).map((i) => [i.id!, i]))
+  const afterIds = new Set(after.filter((i) => i.id).map((i) => i.id!))
+
+  const updates: ItemsDiff["updates"] = []
+  const inserts: ProgramItem[] = []
+
+  for (const item of after) {
+    if (!item.id) {
+      inserts.push(item)
+      continue
+    }
+    const old = beforeById.get(item.id)
+    if (!old) continue
+    const changed: Partial<ProgramItem> & { id: string } = { id: item.id }
+    let hasChange = false
+    for (const field of DIFF_FIELDS) {
+      if ((old[field] ?? "") !== (item[field] ?? "")) {
+        ;(changed as Record<string, unknown>)[field] = item[field]
+        hasChange = true
+      }
+    }
+    if (hasChange) updates.push(changed)
+  }
+
+  const deletes = [...beforeById.keys()].filter((id) => !afterIds.has(id))
+  return { updates, inserts, deletes }
+}
+
+export function formatDate(dateStr: string) {
+  if (!dateStr) return ""
+  const d = new Date(`${dateStr}T12:00:00`)
+  if (isNaN(d.getTime())) return dateStr
+  return d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", year: "2-digit" })
+}

@@ -3,8 +3,9 @@
 import React from "react";
 
 import { useState } from "react";
-import useSWR from "swr";
-import { Calendar, Plus, Pencil, Trash2, AlertTriangle, List, CalendarDays } from "lucide-react";
+import useSWR, { mutate as globalMutate } from "swr";
+import { notifyChange } from "@/lib/realtime";
+import { Calendar, Plus, Pencil, Trash2, AlertTriangle, List, CalendarDays, Clock } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -30,7 +31,6 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
-  DialogTrigger,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -70,6 +70,12 @@ const MONTH_NAMES: Record<number, string> = {
 
 const fetcher = (url: string) => fetch(url).then((r) => r.json());
 
+/** Recarrega todas as listas de eventos (filtrada e a usada para conflitos) e avisa outros dispositivos. */
+function refreshEvents() {
+  globalMutate((key) => typeof key === "string" && key.startsWith("/api/events"));
+  notifyChange("events");
+}
+
 interface Department {
   id: string;
   name: string;
@@ -106,12 +112,14 @@ export function AgendaView() {
   const [conflictWarning, setConflictWarning] = useState<string | null>(null);
   const [forceCreate, setForceCreate] = useState(false);
   const [viewMode, setViewMode] = useState<"list" | "calendar">("list");
+  // Dia tocado no calendário (celular): os eventos dele aparecem abaixo do calendário.
+  const [selectedDay, setSelectedDay] = useState(() => localIsoDate(new Date()));
 
   const { data: departments } = useSWR<Department[]>(
     "/api/departments",
     fetcher,
   );
-  const { data: events, mutate } = useSWR<EventItem[]>(
+  const { data: events } = useSWR<EventItem[]>(
     `/api/events?month=${selectedMonth}&year=${selectedYear}&department_id=${selectedDept}`,
     fetcher,
   );
@@ -191,20 +199,21 @@ export function AgendaView() {
 
     if (res.ok) {
       toast.success(editingEvent ? "Evento atualizado!" : "Evento criado!");
-      mutate();
+      refreshEvents();
       setDialogOpen(false);
     } else {
       const errData = await res.json().catch(() => ({}));
-      console.log("[v0] Event save error:", errData);
+      console.error("Event save error:", errData);
       toast.error(`Erro ao salvar: ${errData.error || res.statusText}`);
     }
   }
 
   async function handleDelete(id: string) {
+    if (!window.confirm("Remover este evento?")) return;
     const res = await fetch(`/api/events?id=${id}`, { method: "DELETE" });
     if (res.ok) {
       toast.success("Evento removido!");
-      mutate();
+      refreshEvents();
     } else {
       toast.error("Erro ao remover evento.");
     }
@@ -225,26 +234,34 @@ export function AgendaView() {
 
   return (
     <div className="p-4 md:p-6 w-full">
-      <div className="flex flex-col gap-6">
+      <div className="flex flex-col gap-4 md:gap-6">
+        <div className="flex items-start justify-between gap-3">
         <div className="flex flex-col gap-1">
-          <h1 className="text-2xl font-bold text-foreground flex items-center gap-2">
+          <h1 className="text-xl md:text-2xl font-bold text-foreground flex items-center gap-2">
             <Calendar className="h-6 w-6 text-primary" />
             Agenda da Igreja
           </h1>
-          <p className="text-sm text-muted-foreground">
+          <p className="hidden sm:block text-sm text-muted-foreground">
             Eventos e atividades organizados por mês e departamento
           </p>
         </div>
+          <Button onClick={openCreate} size="sm" className="shrink-0 gap-1">
+            <Plus className="h-4 w-4" />
+            <span className="sm:hidden">Novo</span>
+            <span className="hidden sm:inline">Novo Evento</span>
+          </Button>
+        </div>
 
         <Card>
-          <CardHeader className="pb-4">
+          <CardHeader className="p-3 sm:p-6 sm:pb-4">
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-              <CardTitle className="text-lg text-card-foreground">
+              <CardTitle className="hidden lg:block text-lg text-card-foreground">
                 Eventos
               </CardTitle>
-              <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
+              <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 w-full lg:w-auto">
+                <div className="flex gap-2">
                 <Select value={selectedYear} onValueChange={setSelectedYear}>
-                  <SelectTrigger className="w-[100px] flex-grow sm:flex-grow-0">
+                  <SelectTrigger className="w-[92px] shrink-0">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -258,7 +275,7 @@ export function AgendaView() {
                   </SelectContent>
                 </Select>
                 <Select value={selectedMonth} onValueChange={setSelectedMonth}>
-                  <SelectTrigger className="w-[140px] flex-grow sm:flex-grow-0">
+                  <SelectTrigger className="flex-1 sm:w-[140px] sm:flex-none">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -269,8 +286,10 @@ export function AgendaView() {
                     ))}
                   </SelectContent>
                 </Select>
+                </div>
+                <div className="flex gap-2">
                 <Select value={selectedDept} onValueChange={setSelectedDept}>
-                  <SelectTrigger className="w-full sm:w-[200px]">
+                  <SelectTrigger className="flex-1 min-w-0 sm:w-[200px] sm:flex-none">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -302,37 +321,71 @@ export function AgendaView() {
                     <CalendarDays className="h-4 w-4" />
                   </Button>
                 </div>
+                </div>
                 <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-                  <DialogTrigger asChild>
-                    <Button onClick={openCreate} size="sm" className="w-full sm:w-auto">
-                      <Plus className="h-4 w-4 mr-1" />
-                      Novo Evento
-                    </Button>
-                  </DialogTrigger>
                   <DialogContent>
                     <DialogHeader>
                       <DialogTitle>
                         {editingEvent ? "Editar Evento" : "Novo Evento"}
                       </DialogTitle>
                     </DialogHeader>
-                    <form
-                      onSubmit={handleSubmit}
-                      className="flex flex-col gap-4"
-                    >
-                      <div className="flex flex-col gap-2">
-                        <Label>Data</Label>
-                        <Input
-                          type="date"
-                          value={form.event_date}
-                          onChange={(e) => {
-                            setForm({ ...form, event_date: e.target.value });
-                            checkConflict(e.target.value);
-                          }}
-                          required
-                        />
+                    <form onSubmit={handleSubmit} className="flex flex-col gap-3">
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={form.is_comissao}
+                        className={cn(
+                          "flex items-center text-left w-full gap-3 px-3 py-2.5 rounded-lg border-2 transition-all",
+                          form.is_comissao ? "border-red-500 bg-red-50 dark:bg-red-950" : "border-input hover:bg-muted/50",
+                        )}
+                        onClick={() => {
+                          const isNowComissao = !form.is_comissao;
+                          setForm({
+                            ...form,
+                            is_comissao: isNowComissao,
+                            department_id: isNowComissao ? "" : form.department_id,
+                            activity: isNowComissao ? "Comissão" : form.activity === "Comissão" ? "" : form.activity,
+                          });
+                        }}
+                      >
+                        <AlertTriangle className={cn("h-5 w-5 shrink-0", form.is_comissao ? "text-red-600 dark:text-red-400" : "text-muted-foreground")} />
+                        <span className="flex flex-col flex-1 min-w-0">
+                          <span className={cn("font-semibold text-sm", form.is_comissao ? "text-red-600 dark:text-red-400" : "text-foreground")}>
+                            É uma comissão
+                          </span>
+                          <span className="text-xs text-muted-foreground">Destaque em vermelho e notificação</span>
+                        </span>
+                        <span className={cn("relative h-6 w-11 shrink-0 rounded-full transition-colors", form.is_comissao ? "bg-red-500" : "bg-muted-foreground/30")}>
+                          <span className={cn("absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all", form.is_comissao ? "left-[22px]" : "left-0.5")} />
+                        </span>
+                      </button>
+
+                      <div className="grid grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] gap-2">
+                        <div className="flex flex-col gap-1.5 min-w-0">
+                          <Label>Data</Label>
+                          <Input
+                            type="date"
+                            className="min-w-0 appearance-none"
+                            value={form.event_date}
+                            onChange={(e) => {
+                              setForm({ ...form, event_date: e.target.value });
+                              checkConflict(e.target.value);
+                            }}
+                            required
+                          />
+                        </div>
+                        <div className="flex flex-col gap-1.5 min-w-0">
+                          <Label>Horário</Label>
+                          <Input
+                            type="time"
+                            className="min-w-0 appearance-none"
+                            value={form.event_time}
+                            onChange={(e) => setForm({ ...form, event_time: e.target.value })}
+                          />
+                        </div>
                       </div>
                       {conflictWarning && !forceCreate && (
-                        <Alert className="border-amber-400 bg-amber-50">
+                        <Alert className="border-amber-400 bg-amber-50 py-2.5">
                           <AlertTriangle className="h-4 w-4 text-amber-600" />
                           <AlertDescription className="text-amber-800 text-sm">
                             {conflictWarning}
@@ -340,7 +393,7 @@ export function AgendaView() {
                               type="button"
                               size="sm"
                               variant="outline"
-                              className="ml-2 mt-1 border-amber-400 text-amber-700 hover:bg-amber-100 hover:text-amber-800 bg-transparent"
+                              className="mt-2 border-amber-400 text-amber-700 hover:bg-amber-100 hover:text-amber-800 bg-transparent"
                               onClick={() => setForceCreate(true)}
                             >
                               Sim, agendar mesmo assim
@@ -348,104 +401,35 @@ export function AgendaView() {
                           </AlertDescription>
                         </Alert>
                       )}
-                      <div className="flex flex-col gap-2">
-                        <Label>Horário</Label>
-                        <Input
-                          type="time"
-                          value={form.event_time}
-                          onChange={(e) =>
-                            setForm({ ...form, event_time: e.target.value })
-                          }
-                          placeholder="Horário (opcional)"
-                        />
-                      </div>
-                      <div className="flex flex-col gap-2">
+                      <div className="flex flex-col gap-1.5">
                         <Label>Evento / Atividade</Label>
                         <Input
                           value={form.activity}
-                          onChange={(e) =>
-                            setForm({ ...form, activity: e.target.value })
-                          }
+                          onChange={(e) => setForm({ ...form, activity: e.target.value })}
                           placeholder="Descrição do evento"
                           required
                         />
                       </div>
-                      <div className="flex flex-col gap-2">
-                        <Label>Departamento <span className="text-destructive">*</span></Label>
-                        <Select
-                          value={form.department_id || undefined}
-                          onValueChange={(v) =>
-                            setForm({ ...form, department_id: v })
-                          }
-                          disabled={form.is_comissao}
-                        >
-                          <SelectTrigger className={!form.is_comissao && !form.department_id ? "border-destructive/50" : ""}>
-                            <SelectValue placeholder="Selecione o departamento" />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {departments?.map((d) => (
-                              <SelectItem key={d.id} value={d.id}>
-                                {d.name}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                        {!form.is_comissao && !form.department_id && (
-                          <p className="text-xs text-destructive">Obrigatório (a menos que seja Comissão)</p>
-                        )}
-                      </div>
-                      <button
-                        type="button"
-                        className={`flex items-center text-left w-full gap-3 p-3 rounded-md border-2 transition-all ${
-                          form.is_comissao
-                            ? "border-red-500 bg-red-50 dark:bg-red-950"
-                            : "border-input hover:bg-muted/50"
-                        }`}
-                        onClick={() => {
-                          const isNowComissao = !form.is_comissao;
-                          setForm({
-                            ...form,
-                            is_comissao: isNowComissao,
-                            department_id: isNowComissao
-                              ? ""
-                              : form.department_id,
-                            activity: isNowComissao
-                              ? "Comissão"
-                              : form.activity === "Comissão"
-                                ? ""
-                                : form.activity,
-                          });
-                        }}
-                      >
-                        <div
-                          className={`p-2 rounded-full ${form.is_comissao ? "bg-red-100 dark:bg-red-900 text-red-600 dark:text-red-400" : "bg-muted text-muted-foreground"}`}
-                        >
-                          <AlertTriangle className="h-5 w-5" />
+                      {!form.is_comissao && (
+                        <div className="flex flex-col gap-1.5">
+                          <Label>
+                            Departamento <span className="text-destructive">*</span>
+                          </Label>
+                          <Select value={form.department_id || undefined} onValueChange={(v) => setForm({ ...form, department_id: v })}>
+                            <SelectTrigger className={!form.department_id ? "border-destructive/50" : ""}>
+                              <SelectValue placeholder="Selecione o departamento" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {departments?.map((d) => (
+                                <SelectItem key={d.id} value={d.id}>
+                                  {d.name}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
                         </div>
-                        <div className="flex flex-col flex-1">
-                          <span
-                            className={`font-semibold ${form.is_comissao ? "text-red-600 dark:text-red-400" : "text-foreground"}`}
-                          >
-                            Destacar Prioridade Máxima (Comissão)
-                          </span>
-                          <span className="text-xs text-muted-foreground">
-                            O evento ficará destacado em vermelho na lista
-                            principal.
-                          </span>
-                        </div>
-                        <div
-                          className={`h-5 w-5 rounded-full border-2 flex flex-shrink-0 items-center justify-center ${form.is_comissao ? "border-red-500 bg-red-500" : "border-muted-foreground/30"}`}
-                        >
-                          {form.is_comissao && (
-                            <div className="h-2.5 w-2.5 bg-white rounded-full" />
-                          )}
-                        </div>
-                      </button>
-                      <Button
-                        type="submit"
-                        className="w-full mt-2"
-                        disabled={!!conflictWarning && !forceCreate}
-                      >
+                      )}
+                      <Button type="submit" className="w-full mt-1" disabled={!!conflictWarning && !forceCreate}>
                         {editingEvent ? "Atualizar Evento" : "Criar Evento"}
                       </Button>
                     </form>
@@ -454,7 +438,7 @@ export function AgendaView() {
               </div>
             </div>
           </CardHeader>
-          <CardContent>
+          <CardContent className="p-3 pt-0 sm:p-6 sm:pt-0">
             {sortedMonths.length === 0 ? (
               <div className="text-center py-12 text-muted-foreground">
                 <Calendar className="h-10 w-10 mx-auto mb-3 opacity-40" />
@@ -482,31 +466,38 @@ export function AgendaView() {
                       {viewMode === "calendar" ? (
                         <div className="grid grid-cols-7 gap-px bg-border rounded-xl overflow-hidden border">
                           {['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'].map(day => (
-                            <div key={day} className="bg-muted p-2 sm:p-3 text-center text-[10px] sm:text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                            <div key={day} className="bg-muted py-2 px-0.5 sm:p-3 text-center text-[10px] sm:text-xs font-semibold text-muted-foreground uppercase tracking-wider">
                               {day}
                             </div>
                           ))}
                           {calendarCells.map((day, idx) => {
-                            if (!day) return <div key={`blank-${idx}`} className="bg-muted/10 min-h-[100px] p-2" />;
+                            if (!day) return <div key={`blank-${idx}`} className="bg-muted/10 min-h-[52px] sm:min-h-[100px] p-2" />;
                             
                             const dateString = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
                             const dayEvents = groupedEvents[month]?.filter(e => e.event_date === dateString) || [];
-                            const isToday = new Date().toISOString().split('T')[0] === dateString;
+                            const isToday = localIsoDate(new Date()) === dateString;
+                            const isSelected = selectedDay === dateString;
                             
                             return (
-                              <div key={`day-${day}`} className={cn("bg-card min-h-[100px] p-1.5 sm:p-2 flex flex-col gap-1 transition-colors border-t border-border focus-within:ring-2 relative group", isToday && "bg-primary/5")}>
-                                <div className="flex justify-between items-start">
-                                  <span className={cn("text-xs font-semibold w-6 h-6 flex items-center justify-center rounded-full mb-1", isToday ? "bg-primary text-primary-foreground" : "text-foreground/80")}>
+                              <div key={`day-${day}`} onClick={() => setSelectedDay(dateString)} className={cn("bg-card min-h-[52px] sm:min-h-[100px] p-1 sm:p-2 flex flex-col items-center sm:items-stretch gap-1 transition-colors border-t border-border focus-within:ring-2 relative group cursor-pointer sm:cursor-default", isToday && "bg-primary/5", isSelected && "ring-2 ring-inset ring-primary sm:ring-0")}>
+                                <div className="flex justify-center sm:justify-between items-start w-full">
+                                  <span className={cn("text-xs font-semibold w-6 h-6 flex items-center justify-center rounded-full sm:mb-1", isToday ? "bg-primary text-primary-foreground" : "text-foreground/80")}>
                                     {day}
                                   </span>
-                                  <Button variant="ghost" size="icon" className="h-5 w-5 opacity-0 group-hover:opacity-100 transition-opacity" onClick={() => {
+                                  <Button variant="ghost" size="icon" className="hidden sm:inline-flex h-5 w-5 opacity-0 group-hover:opacity-100 transition-opacity" onClick={() => {
                                     openCreate();
                                     setForm(prev => ({ ...prev, event_date: dateString }));
                                   }}>
                                     <Plus className="h-3 w-3" />
                                   </Button>
                                 </div>
-                                <div className="flex flex-col gap-1 w-full overflow-hidden">
+                                {/* Celular: só bolinhas coloridas; os detalhes aparecem abaixo ao tocar no dia */}
+                                <div className="flex sm:hidden flex-wrap justify-center gap-0.5">
+                                  {dayEvents.slice(0, 4).map(event => (
+                                    <span key={event.id} className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: event.is_comissao ? "#dc2626" : event.departments?.color || "#94a3b8" }} />
+                                  ))}
+                                </div>
+                                <div className="hidden sm:flex flex-col gap-1 w-full overflow-hidden">
                                   {dayEvents.map(event => (
                                     <div 
                                       key={event.id} 
@@ -537,7 +528,31 @@ export function AgendaView() {
                             );
                           })}
                         </div>
-                      ) : (
+                      ) : null}
+
+                      {viewMode === "calendar" && selectedDay.startsWith(`${year}-${String(month).padStart(2, '0')}-`) && (
+                        <div className="sm:hidden mt-3 rounded-lg border border-border overflow-hidden bg-card">
+                          <div className="flex items-center justify-between px-3 py-2 bg-muted/50">
+                            <span className="text-sm font-semibold capitalize">
+                              {new Date(selectedDay + "T12:00:00").toLocaleDateString("pt-BR", { weekday: "long", day: "2-digit", month: "2-digit" })}
+                            </span>
+                            <Button size="sm" variant="ghost" className="h-8 gap-1 text-primary" onClick={() => { openCreate(); setForm(prev => ({ ...prev, event_date: selectedDay })); }}>
+                              <Plus className="h-4 w-4" /> Adicionar
+                            </Button>
+                          </div>
+                          {(groupedEvents[month] || []).filter(e => e.event_date === selectedDay).length === 0 ? (
+                            <p className="px-3 py-4 text-sm text-muted-foreground text-center">Nenhum evento neste dia.</p>
+                          ) : (
+                            <div className="divide-y divide-border">
+                              {(groupedEvents[month] || []).filter(e => e.event_date === selectedDay).map(event => (
+                                <MobileEventRow key={event.id} event={event} onEdit={() => openEdit(event)} onDelete={() => handleDelete(event.id)} />
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {viewMode === "list" && (
                         <div className="rounded-lg border border-border overflow-hidden bg-card">
                           <div className="hidden md:block">
                             <Table>
@@ -647,40 +662,9 @@ export function AgendaView() {
                             </Table>
                           </div>
                           
-                          <div className="flex flex-col md:hidden">
+                          <div className="flex flex-col md:hidden divide-y divide-border">
                             {groupedEvents[month].map((event) => (
-                              <div key={event.id} className={cn("p-4 border-b border-border flex flex-col gap-3 last:border-0", event.is_comissao ? "bg-red-500/10 border-l-4 border-l-red-500" : "bg-card")}>
-                                <div className="flex justify-between items-start gap-2">
-                                  <div className="flex flex-col gap-0.5">
-                                    <span className="font-bold text-base leading-tight">{event.activity}</span>
-                                    <span className="text-xs text-muted-foreground font-medium">
-                                      {new Date(event.event_date + "T12:00:00").toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })}
-                                      {event.event_time ? ` às ${event.event_time}` : ""}
-                                    </span>
-                                  </div>
-                                  <div className="flex items-center gap-1 shrink-0">
-                                    <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => openEdit(event)}>
-                                      <Pencil className="h-4 w-4" />
-                                    </Button>
-                                    <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive hover:text-destructive" onClick={() => handleDelete(event.id)}>
-                                      <Trash2 className="h-4 w-4" />
-                                    </Button>
-                                  </div>
-                                </div>
-                                
-                                <div>
-                                  {event.is_comissao ? (
-                                    <Badge variant="secondary" className="border bg-red-100 text-red-800 border-red-300 font-semibold text-xs">
-                                      Comissão
-                                    </Badge>
-                                  ) : event.departments ? (
-                                    <Badge variant="outline" style={{ backgroundColor: `${event.departments.color}15`, borderColor: `${event.departments.color}40` }} className="border text-foreground font-medium text-xs">
-                                      <span className="w-2 h-2 rounded-full mr-1.5 inline-block" style={{ backgroundColor: event.departments.color }} />
-                                      {event.departments.name}
-                                    </Badge>
-                                  ) : null}
-                                </div>
-                              </div>
+                              <MobileEventRow key={event.id} event={event} onEdit={() => openEdit(event)} onDelete={() => handleDelete(event.id)} />
                             ))}
                           </div>
                         </div>
@@ -693,6 +677,53 @@ export function AgendaView() {
           </CardContent>
         </Card>
       </div>
+    </div>
+  );
+}
+
+function localIsoDate(d: Date) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+/** Linha compacta de evento para o celular: data em destaque à esquerda, toque para editar. */
+function MobileEventRow({ event, onEdit, onDelete }: { event: EventItem; onEdit: () => void; onDelete: () => void }) {
+  const date = new Date(event.event_date + "T12:00:00");
+  const weekday = date.toLocaleDateString("pt-BR", { weekday: "short" }).replace(".", "");
+  const time = event.event_time ? event.event_time.slice(0, 5) : null;
+
+  return (
+    <div className={cn("flex items-center gap-2 pl-3 pr-1 py-2.5", event.is_comissao && "bg-red-500/10 border-l-4 border-l-red-500 pl-2")}>
+      <button type="button" onClick={onEdit} className="flex flex-1 min-w-0 items-center gap-3 text-left">
+        <div className={cn("w-11 shrink-0 rounded-lg py-1.5 text-center leading-none", event.is_comissao ? "bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300" : "bg-muted text-foreground")}>
+          <div className="text-lg font-bold">{date.getDate()}</div>
+          <div className="text-[10px] uppercase mt-0.5 opacity-70">{weekday}</div>
+        </div>
+        <div className="min-w-0 flex-1">
+          <p className="font-semibold text-sm leading-snug line-clamp-2 text-foreground">{event.activity}</p>
+          <div className="mt-0.5 flex items-center gap-2 text-xs text-muted-foreground min-w-0">
+            {time && (
+              <span className="flex items-center gap-1 shrink-0">
+                <Clock className="h-3 w-3" />
+                {time}
+              </span>
+            )}
+            {event.is_comissao ? (
+              <span className="font-semibold text-red-600 dark:text-red-400">Comissão</span>
+            ) : event.departments ? (
+              <span className="flex items-center gap-1 min-w-0">
+                <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: event.departments.color }} />
+                <span className="truncate">{event.departments.name}</span>
+              </span>
+            ) : null}
+          </div>
+        </div>
+      </button>
+      <Button variant="ghost" size="icon" className="h-9 w-9 shrink-0 text-muted-foreground" onClick={onEdit} aria-label="Editar evento">
+        <Pencil className="h-4 w-4" />
+      </Button>
+      <Button variant="ghost" size="icon" className="h-9 w-9 shrink-0 text-destructive hover:text-destructive" onClick={onDelete} aria-label="Remover evento">
+        <Trash2 className="h-4 w-4" />
+      </Button>
     </div>
   );
 }

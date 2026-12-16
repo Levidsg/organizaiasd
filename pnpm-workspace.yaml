@@ -1,0 +1,13 @@
+# Configurações do pnpm (antes ficavam no campo "pnpm" do package.json,
+# que o pnpm 11+ não lê mais).
+
+overrides:
+  '@types/react': 19.2.7
+  '@types/react-dom': 19.2.3
+
+# Pacotes que podem rodar script de instalação.
+# pnpm 11+ usa "allowBuilds"; pnpm 10 (usado na Vercel) usa "onlyBuiltDependencies".
+allowBuilds:
+  sharp: true
+onlyBuiltDependencies:
+  - sharp

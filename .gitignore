@@ -9,6 +9,7 @@ node_modules/
 .env*.local
 .DS_Store
 .vercel
+*.tsbuildinfo
 
 # Markdown (docs internas - nao versionar)
 *.md
