@@ -3,12 +3,16 @@
 import { useCallback, useEffect, useState } from "react"
 import useSWR from "swr"
 import { toast } from "sonner"
+import { ensurePushSubscription, registerServiceWorker } from "@/lib/push-client"
 
 /**
  * Notificações de comissão agendada.
  * - Ao entrar no site, pede para ativar as notificações (uma vez por sessão, enquanto não decidido).
  * - Avisa sobre comissões dos próximos 7 dias (uma vez por comissão) e de novo no dia.
  * - Novas comissões criadas em outro aparelho chegam pelo sync em tempo real (chave /api/events).
+ * - Com permissão, assina o Web Push: o servidor avisa novas comissões e as do dia
+ *   mesmo com o site fechado (lib/push-server.ts). Aí os avisos locais viram só alertas no site,
+ *   para não repetir a mesma notificação.
  * - Sem permissão (ou sem suporte, ex.: iPhone fora da tela inicial), mostra o alerta dentro do site.
  */
 
@@ -96,12 +100,23 @@ async function showSystemNotification(title: string, body: string, tag: string) 
 export function ComissaoNotifier() {
   const [today, setToday] = useState<string | null>(null)
   const [permission, setPermission] = useState<NotificationPermission | "unsupported">("default")
+  const [pushActive, setPushActive] = useState(false)
+  // Só dispara alertas depois de saber se o push está ativo (evita notificação duplicada).
+  const [pushChecked, setPushChecked] = useState(false)
 
   // Inicialização (só no navegador).
   useEffect(() => {
     setToday(isoDate(new Date()))
-    setPermission(notificationsSupported() ? Notification.permission : "unsupported")
-    if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {})
+    const current = notificationsSupported() ? Notification.permission : "unsupported"
+    setPermission(current)
+    registerServiceWorker()
+    // Já autorizado: confirma a assinatura de push (renova se expirou ou mudou a chave).
+    if (current === "granted")
+      ensurePushSubscription().then((ok) => {
+        setPushActive(ok)
+        setPushChecked(true)
+      })
+    else setPushChecked(true)
 
     // Atualiza a data de tempos em tempos (para o aviso "é hoje" com a aba aberta).
     const timer = setInterval(() => setToday(isoDate(new Date())), RECHECK_MS)
@@ -113,7 +128,10 @@ export function ComissaoNotifier() {
     try {
       const result = await Notification.requestPermission()
       setPermission(result)
-      if (result === "granted") toast.success("Notificações de comissão ativadas!")
+      if (result === "granted") {
+        toast.success("Notificações de comissão ativadas!")
+        setPushActive(await ensurePushSubscription())
+      }
       else if (result === "denied") toast.info("Notificações bloqueadas. Dá para ativar depois nas configurações do navegador.")
     } catch {}
   }, [])
@@ -129,7 +147,7 @@ export function ComissaoNotifier() {
     if (prompted) return
     const timer = setTimeout(() => {
       toast("Ativar notificações?", {
-        description: "Receba um alerta sempre que houver comissão agendada.",
+        description: "Receba um alerta sempre que houver comissão agendada, mesmo com o site fechado.",
         duration: 20000,
         action: { label: "Ativar", onClick: () => void requestPermission() },
         cancel: { label: "Agora não", onClick: () => {} },
@@ -142,14 +160,15 @@ export function ComissaoNotifier() {
 
   // Dispara as notificações / alertas pendentes.
   useEffect(() => {
-    if (!today || !Array.isArray(data)) return
+    if (!today || !pushChecked || !Array.isArray(data)) return
     const limit = addDays(today, DAYS_AHEAD)
     const upcoming = data
       .filter((e) => e.event_date >= today && e.event_date <= limit)
       .sort((a, b) => (a.event_date + (a.event_time || "")).localeCompare(b.event_date + (b.event_time || "")))
     if (upcoming.length === 0) return
 
-    const useSystem = permission === "granted"
+    // Com push ativo, o servidor já manda as notificações do sistema; aqui fica só o alerta no site.
+    const useSystem = permission === "granted" && !pushActive
     const store = useSystem ? localStorage : sessionStorage
     const storeKey = useSystem ? NOTIFIED_KEY : ALERTED_KEY
     const seen = readSet(store, storeKey)
@@ -173,7 +192,7 @@ export function ComissaoNotifier() {
       }
     }
     writeSet(store, storeKey, seen)
-  }, [data, today, permission])
+  }, [data, today, permission, pushActive, pushChecked])
 
   return null
 }

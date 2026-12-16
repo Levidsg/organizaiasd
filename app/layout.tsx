@@ -4,6 +4,7 @@ import { Inter } from "next/font/google"
 import { Toaster } from "@/components/ui/sonner"
 import { RealtimeSync } from "@/components/realtime-sync"
 import { ComissaoNotifier } from "@/components/comissao-notifier"
+import { InstallPrompt } from "@/components/install-prompt"
 import { SplashScreen, splashScript } from "@/components/splash-screen"
 
 import "./globals.css"
@@ -13,6 +14,11 @@ const inter = Inter({ subsets: ["latin"], display: "swap" })
 export const metadata: Metadata = {
   title: "OrganizaIASD",
   description: "Sistema de agenda e programação de cultos da igreja",
+  applicationName: "OrganizaIASD",
+  appleWebApp: { capable: true, title: "OrganizaIASD", statusBarStyle: "default" },
+  icons: { apple: "/icons/apple-touch-icon.png" },
+  // iOS antigo ainda lê esta tag para abrir em tela cheia pela Tela de Início.
+  other: { "apple-mobile-web-app-capable": "yes" },
 }
 
 export const viewport: Viewport = {
@@ -35,6 +41,7 @@ export default function RootLayout({
         {children}
         <RealtimeSync />
         <ComissaoNotifier />
+        <InstallPrompt />
         <Toaster />
       </body>
     </html>
