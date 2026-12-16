@@ -1,5 +1,23 @@
 import { createClient } from "@/lib/supabase/server"
 import { NextResponse } from "next/server"
+import { comissaoBody, sendPushToAll, todayInBrazil } from "@/lib/push-server"
+
+interface ComissaoFields {
+  id: string
+  activity: string
+  event_date: string
+  event_time: string | null
+}
+
+/** Push para todos os aparelhos. Espera o envio terminar (função serverless). Nunca falha a requisição. */
+async function notifyComissao(event: ComissaoFields, title: string) {
+  if (event.event_date < todayInBrazil()) return
+  try {
+    await sendPushToAll({ title, body: comissaoBody(event.activity, event.event_date, event.event_time), tag: `comissao-${event.id}`, url: "/" })
+  } catch (err) {
+    console.error("[push] erro ao notificar comissão:", err)
+  }
+}
 
 export async function GET(request: Request) {
   try {
@@ -70,6 +88,7 @@ export async function POST(request: Request) {
       console.error("[api] POST events error:", error.message, error.code, error.details, error.hint)
       return NextResponse.json({ error: error.message }, { status: 500 })
     }
+    if (data?.is_comissao) await notifyComissao(data, "⚠️ Nova comissão agendada")
     return NextResponse.json(data)
   } catch (err) {
     console.error("[api] POST events exception:", err)
@@ -102,6 +121,13 @@ export async function PUT(request: Request) {
 
     updateData.is_comissao = body.is_comissao || false
 
+    // Estado anterior, para só notificar quando a comissão é nova ou muda de data/hora.
+    const { data: previous } = await supabase
+      .from("events")
+      .select("is_comissao, event_date, event_time")
+      .eq("id", body.id)
+      .maybeSingle()
+
     const { data, error } = await supabase
       .from("events")
       .update(updateData)
@@ -112,6 +138,11 @@ export async function PUT(request: Request) {
     if (error) {
       console.error("[api] PUT events error:", error.message, error.code)
       return NextResponse.json({ error: error.message }, { status: 500 })
+    }
+    if (data?.is_comissao) {
+      if (!previous?.is_comissao) await notifyComissao(data, "⚠️ Nova comissão agendada")
+      else if (previous.event_date !== data.event_date || (previous.event_time || null) !== (data.event_time || null))
+        await notifyComissao(data, "⚠️ Comissão remarcada")
     }
     return NextResponse.json(data)
   } catch (err) {
