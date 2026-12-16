@@ -11,3 +11,6 @@ node_modules/
 .vercel
 *.tsbuildinfo
 
+# Markdown (docs internas - nao versionar)
+*.md
+!README.md
