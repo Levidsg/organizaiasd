@@ -11,7 +11,7 @@ import { comissaoReminder, eventUrl, type ComissaoEvent } from "@/lib/comissao"
  * Lembretes de comissão: 7 dias antes e 1 dia antes (regras e textos em lib/comissao.ts).
  * Agendar uma comissão não avisa ninguém na hora, para não disparar vários avisos
  * quando a agenda do ano é cadastrada de uma vez. Exceção: comissão de última hora
- * (hoje ou amanhã), que o servidor avisa ao salvar.
+ * (hoje ou amanhã) criada, alterada, remarcada ou cancelada, que o servidor avisa na hora.
  * - Ao entrar no site, pede para ativar as notificações (uma vez por sessão, enquanto não decidido).
  * - Com permissão, assina o Web Push: o servidor manda os lembretes mesmo com o site fechado
  *   (app/api/push/daily). Aí os avisos locais viram só alertas no site, para não repetir.

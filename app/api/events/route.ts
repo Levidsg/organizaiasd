@@ -1,18 +1,19 @@
 import { createClient } from "@/lib/supabase/server"
 import { NextResponse } from "next/server"
 import { nowInBrazil, sendPushToAll } from "@/lib/push-server"
-import { eventUrl, lastMinuteNotice } from "@/lib/comissao"
-
-type SavedEvent = Parameters<typeof lastMinuteNotice>[0]
+import { calledOffNotice, eventUrl, lastMinuteNotice, type SavedEvent } from "@/lib/comissao"
 
 /**
- * Comissão de última hora (hoje/amanhã) avisa na hora, porque o lembrete das 7h já passou.
+ * Avisa na hora só o que é de última hora (hoje/amanhã), porque o lembrete das 7h já
+ * passou: comissão nova, alterada, cancelada (`next` null) ou remarcada.
  * Espera o envio terminar (função serverless) e nunca falha o salvamento.
  */
-async function notifyLastMinute(event: SavedEvent, previous?: SavedEvent | null) {
+async function notifyLastMinute(next: SavedEvent | null, previous: SavedEvent | null) {
   try {
-    const notice = lastMinuteNotice(event, nowInBrazil(), previous)
-    if (notice) await sendPushToAll({ ...notice, tag: `comissao-${event.id}`, url: eventUrl(event.id) })
+    const now = nowInBrazil()
+    const notice = (next && lastMinuteNotice(next, now, previous)) || (previous && calledOffNotice(previous, next, now))
+    const id = (next || previous)?.id
+    if (notice && id) await sendPushToAll({ ...notice, tag: `comissao-${id}`, url: next ? eventUrl(id) : "/" })
   } catch (err) {
     console.error("[push] erro ao avisar comissão de última hora:", err)
   }
@@ -113,7 +114,7 @@ export async function POST(request: Request) {
       console.error("[api] POST events error:", error.message, error.code, error.details, error.hint)
       return saveError(error)
     }
-    await notifyLastMinute(data)
+    await notifyLastMinute(data, null)
     return NextResponse.json(data)
   } catch (err) {
     console.error("[api] POST events exception:", err)
@@ -179,12 +180,16 @@ export async function DELETE(request: Request) {
 
     if (!id) return NextResponse.json({ error: "ID is required" }, { status: 400 })
 
+    // Guarda antes de apagar, para avisar se era uma comissão de hoje ou amanhã.
+    const { data: previous } = await supabase.from("events").select("*").eq("id", id).maybeSingle()
+
     const { error } = await supabase.from("events").delete().eq("id", id)
 
     if (error) {
       console.error("[api] DELETE events error:", error.message, error.code)
       return NextResponse.json({ error: error.message }, { status: 500 })
     }
+    await notifyLastMinute(null, previous)
     return NextResponse.json({ success: true })
   } catch (err) {
     console.error("[api] DELETE events exception:", err)

@@ -8,7 +8,7 @@ import useSWR, { mutate as globalMutate } from "swr";
 import { notifyChange } from "@/lib/realtime";
 import { Calendar, Plus, Pencil, Trash2, AlertTriangle, List, CalendarDays, Clock, MapPin } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { formatLongDate } from "@/lib/comissao";
+import { calledOffNotice, formatLongDate } from "@/lib/comissao";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -254,8 +254,14 @@ export function AgendaView() {
     }
   }
 
-  async function handleDelete(id: string) {
-    if (!window.confirm("Remover este evento?")) return;
+  async function handleDelete(event: EventItem) {
+    const id = event.id;
+    const now = new Date();
+    const willNotify = calledOffNotice(event, null, { date: localIsoDate(now), time: now.toTimeString().slice(0, 5) });
+    const question = willNotify
+      ? "Remover esta comissão? Quem ativou as notificações será avisado do cancelamento."
+      : "Remover este evento?";
+    if (!window.confirm(question)) return;
     const res = await fetch(`/api/events?id=${id}`, { method: "DELETE" });
     if (res.ok) {
       toast.success("Evento removido!");
@@ -610,7 +616,7 @@ export function AgendaView() {
                           ) : (
                             <div className="divide-y divide-border">
                               {(groupedEvents[month] || []).filter(e => e.event_date === selectedDay).map(event => (
-                                <MobileEventRow key={event.id} event={event} onEdit={() => openEdit(event)} onDelete={() => handleDelete(event.id)} />
+                                <MobileEventRow key={event.id} event={event} onEdit={() => openEdit(event)} onDelete={() => handleDelete(event)} />
                               ))}
                             </div>
                           )}
@@ -720,7 +726,7 @@ export function AgendaView() {
                                         variant="ghost"
                                         size="icon"
                                         className="h-8 w-8 text-destructive hover:text-destructive"
-                                        onClick={() => handleDelete(event.id)}
+                                        onClick={() => handleDelete(event)}
                                       >
                                         <Trash2 className="h-3.5 w-3.5" />
                                         <span className="sr-only">Remover</span>
@@ -735,7 +741,7 @@ export function AgendaView() {
                           
                           <div className="flex flex-col md:hidden divide-y divide-border">
                             {groupedEvents[month].map((event) => (
-                              <MobileEventRow key={event.id} event={event} onEdit={() => openEdit(event)} onDelete={() => handleDelete(event.id)} />
+                              <MobileEventRow key={event.id} event={event} onEdit={() => openEdit(event)} onDelete={() => handleDelete(event)} />
                             ))}
                           </div>
                         </div>

@@ -65,23 +65,35 @@ export function comissaoReminder(event: ComissaoEvent, today: string) {
   }
 }
 
+export type SavedEvent = ComissaoEvent & { is_comissao: boolean }
+
+/** Data (AAAA-MM-DD) e hora (HH:MM) de Brasília. */
+export interface Now {
+  date: string
+  time: string
+}
+
+/**
+ * "hoje" / "amanhã" se a comissão está em cima da hora, ou null. Amanhã só conta depois
+ * das 7h, quando o lembrete da véspera já saiu; hoje só conta enquanto não passou da hora.
+ */
+function closeDay(event: SavedEvent, now: Now) {
+  if (!event.is_comissao) return null
+  if (event.event_date === now.date) return event.event_time && event.event_time.slice(0, 5) < now.time ? null : "hoje"
+  if (event.event_date === addDays(now.date, 1)) return Number(now.time.slice(0, 2)) < REMINDER_HOUR ? null : "amanhã"
+  return null
+}
+
 /**
  * Aviso imediato para comissão de última hora: hoje, ou amanhã quando o lembrete
  * das 7h da véspera já passou. Nos outros casos devolve null (o lembrete diário cuida).
  * `previous` é o evento antes da edição: só avisa se mudou algo que importa.
  */
-export function lastMinuteNotice(event: ComissaoEvent & { is_comissao: boolean }, now: { date: string; time: string }, previous?: (ComissaoEvent & { is_comissao: boolean }) | null) {
-  if (!event.is_comissao) return null
+export function lastMinuteNotice(event: SavedEvent, now: Now, previous?: SavedEvent | null) {
+  const day = closeDay(event, now)
+  if (!day) return null
 
   const time = event.event_time ? event.event_time.slice(0, 5) : null
-  const isToday = event.event_date === now.date
-  const isTomorrow = event.event_date === addDays(now.date, 1)
-  if (!isToday && !isTomorrow) return null
-  // O lembrete da véspera ainda vai sair hoje.
-  if (isTomorrow && Number(now.time.slice(0, 2)) < REMINDER_HOUR) return null
-  // Já aconteceu (cadastro só para registro).
-  if (isToday && time && time < now.time) return null
-
   const place = event.event_location?.trim() || null
   const wasComissao = Boolean(previous?.is_comissao)
   if (previous && wasComissao) {
@@ -92,11 +104,33 @@ export function lastMinuteNotice(event: ComissaoEvent & { is_comissao: boolean }
     if (same) return null
   }
 
-  const day = isToday ? "hoje" : "amanhã"
   const name = event.activity.trim()
   const lead = name && name.toLowerCase() !== "comissão" ? `${name}\n` : ""
   return {
     title: wasComissao ? `⚠️ Mudança na comissão de ${day}` : `⚠️ Comissão ${day}`,
     body: `${lead}${day === "hoje" ? "Hoje" : "Amanhã"} tem comissão${time ? `, às ${time}` : " (horário a definir)"}.\n📍 ${place || "Local a definir"}`,
+  }
+}
+
+/**
+ * Aviso de que uma comissão de hoje/amanhã não vai mais acontecer nesse dia: foi
+ * apagada (`next` null), deixou de ser comissão ou foi adiada. Fora isso, null.
+ */
+export function calledOffNotice(previous: SavedEvent, next: SavedEvent | null, now: Now) {
+  const day = closeDay(previous, now)
+  if (!day) return null
+
+  const name = previous.activity.trim()
+  const lead = name && name.toLowerCase() !== "comissão" ? `${name}\n` : ""
+  if (!next?.is_comissao) {
+    return { title: `❌ Comissão de ${day} cancelada`, body: `${lead}A comissão que seria ${day} foi cancelada.` }
+  }
+  // Mesmo dia = não foi adiada; data passada = correção de registro.
+  if (next.event_date === previous.event_date || next.event_date < now.date) return null
+
+  const time = next.event_time ? next.event_time.slice(0, 5) : null
+  return {
+    title: `📅 Comissão de ${day} remarcada`,
+    body: `${lead}A comissão que seria ${day} mudou para ${formatLongDate(next.event_date)}.\n🕐 ${time || "Horário a definir"}\n📍 ${next.event_location?.trim() || "Local a definir"}`,
   }
 }
