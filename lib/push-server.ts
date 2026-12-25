@@ -90,3 +90,9 @@ export async function sendPushToAll(payload: PushPayload) {
 export function todayInBrazil() {
   return new Intl.DateTimeFormat("en-CA", { timeZone: TIME_ZONE }).format(new Date())
 }
+
+/** Data e hora de agora no Brasil: { date: "2026-12-25", time: "20:09" } */
+export function nowInBrazil() {
+  const time = new Intl.DateTimeFormat("en-GB", { timeZone: TIME_ZONE, hour: "2-digit", minute: "2-digit" }).format(new Date())
+  return { date: todayInBrazil(), time }
+}

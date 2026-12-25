@@ -1,5 +1,22 @@
 import { createClient } from "@/lib/supabase/server"
 import { NextResponse } from "next/server"
+import { nowInBrazil, sendPushToAll } from "@/lib/push-server"
+import { eventUrl, lastMinuteNotice } from "@/lib/comissao"
+
+type SavedEvent = Parameters<typeof lastMinuteNotice>[0]
+
+/**
+ * Comissão de última hora (hoje/amanhã) avisa na hora, porque o lembrete das 7h já passou.
+ * Espera o envio terminar (função serverless) e nunca falha o salvamento.
+ */
+async function notifyLastMinute(event: SavedEvent, previous?: SavedEvent | null) {
+  try {
+    const notice = lastMinuteNotice(event, nowInBrazil(), previous)
+    if (notice) await sendPushToAll({ ...notice, tag: `comissao-${event.id}`, url: eventUrl(event.id) })
+  } catch (err) {
+    console.error("[push] erro ao avisar comissão de última hora:", err)
+  }
+}
 
 /** A coluna event_location só existe depois de rodar scripts/004_event_location.sql. */
 function saveError(error: { message: string }) {
@@ -96,6 +113,7 @@ export async function POST(request: Request) {
       console.error("[api] POST events error:", error.message, error.code, error.details, error.hint)
       return saveError(error)
     }
+    await notifyLastMinute(data)
     return NextResponse.json(data)
   } catch (err) {
     console.error("[api] POST events exception:", err)
@@ -131,6 +149,9 @@ export async function PUT(request: Request) {
     // Sem o campo = local não mudou: mantém o que está salvo.
     if (typeof body.event_location === "string") updateData.event_location = body.event_location.trim() || null
 
+    // Estado anterior, para só avisar quando data, hora ou local mudam.
+    const { data: previous } = await supabase.from("events").select("*").eq("id", body.id).maybeSingle()
+
     const { data, error } = await supabase
       .from("events")
       .update(updateData)
@@ -142,6 +163,7 @@ export async function PUT(request: Request) {
       console.error("[api] PUT events error:", error.message, error.code)
       return saveError(error)
     }
+    await notifyLastMinute(data, previous)
     return NextResponse.json(data)
   } catch (err) {
     console.error("[api] PUT events exception:", err)

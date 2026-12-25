@@ -15,6 +15,9 @@ export interface ComissaoEvent {
 /** Quantos dias antes da comissão cada lembrete sai. */
 export const REMINDER_DAYS = [7, 1] as const
 
+/** Hora (de Brasília) do envio diário. Igual ao "schedule" do vercel.json. */
+const REMINDER_HOUR = 7
+
 export function addDays(iso: string, days: number) {
   const d = new Date(`${iso}T12:00:00Z`)
   d.setUTCDate(d.getUTCDate() + days)
@@ -59,5 +62,41 @@ export function comissaoReminder(event: ComissaoEvent, today: string) {
     days,
     title: "📅 Comissão semana que vem",
     body: `${lead}Semana que vem, ${formatLongDate(event.event_date)}, vai ter comissão.\n🕐 ${time || "Horário a definir"}\n📍 ${place || "Local a definir"}`,
+  }
+}
+
+/**
+ * Aviso imediato para comissão de última hora: hoje, ou amanhã quando o lembrete
+ * das 7h da véspera já passou. Nos outros casos devolve null (o lembrete diário cuida).
+ * `previous` é o evento antes da edição: só avisa se mudou algo que importa.
+ */
+export function lastMinuteNotice(event: ComissaoEvent & { is_comissao: boolean }, now: { date: string; time: string }, previous?: (ComissaoEvent & { is_comissao: boolean }) | null) {
+  if (!event.is_comissao) return null
+
+  const time = event.event_time ? event.event_time.slice(0, 5) : null
+  const isToday = event.event_date === now.date
+  const isTomorrow = event.event_date === addDays(now.date, 1)
+  if (!isToday && !isTomorrow) return null
+  // O lembrete da véspera ainda vai sair hoje.
+  if (isTomorrow && Number(now.time.slice(0, 2)) < REMINDER_HOUR) return null
+  // Já aconteceu (cadastro só para registro).
+  if (isToday && time && time < now.time) return null
+
+  const place = event.event_location?.trim() || null
+  const wasComissao = Boolean(previous?.is_comissao)
+  if (previous && wasComissao) {
+    const same =
+      previous.event_date === event.event_date &&
+      (previous.event_time?.slice(0, 5) || null) === time &&
+      (previous.event_location?.trim() || null) === place
+    if (same) return null
+  }
+
+  const day = isToday ? "hoje" : "amanhã"
+  const name = event.activity.trim()
+  const lead = name && name.toLowerCase() !== "comissão" ? `${name}\n` : ""
+  return {
+    title: wasComissao ? `⚠️ Mudança na comissão de ${day}` : `⚠️ Comissão ${day}`,
+    body: `${lead}${day === "hoje" ? "Hoje" : "Amanhã"} tem comissão${time ? `, às ${time}` : " (horário a definir)"}.\n📍 ${place || "Local a definir"}`,
   }
 }
