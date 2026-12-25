@@ -2,11 +2,13 @@
 
 import React from "react";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import useSWR, { mutate as globalMutate } from "swr";
 import { notifyChange } from "@/lib/realtime";
-import { Calendar, Plus, Pencil, Trash2, AlertTriangle, List, CalendarDays, Clock } from "lucide-react";
+import { Calendar, Plus, Pencil, Trash2, AlertTriangle, List, CalendarDays, Clock, MapPin } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { formatLongDate } from "@/lib/comissao";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -87,6 +89,7 @@ interface EventItem {
   month: number;
   event_date: string;
   event_time: string | null;
+  event_location?: string | null;
   activity: string;
   department_id: string | null;
   year: number;
@@ -102,9 +105,11 @@ export function AgendaView() {
   const [selectedYear, setSelectedYear] = useState(currentYear.toString());
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingEvent, setEditingEvent] = useState<EventItem | null>(null);
+  const [detailEvent, setDetailEvent] = useState<EventItem | null>(null);
   const [form, setForm] = useState({
     event_date: "",
     event_time: "",
+    event_location: "",
     activity: "",
     department_id: "",
     is_comissao: false,
@@ -129,6 +134,39 @@ export function AgendaView() {
     "/api/events?month=all&year=&department_id=all",
     fetcher,
   );
+
+  // Veio de uma notificação (/?evento=ID): vai ao mês do evento e abre os detalhes.
+  const router = useRouter();
+  const linkedEventId = useSearchParams().get("evento");
+  useEffect(() => {
+    if (!linkedEventId) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch(`/api/events?id=${encodeURIComponent(linkedEventId)}`);
+        if (!res.ok) throw new Error(String(res.status));
+        const event: EventItem | null = await res.json();
+        if (cancelled) return;
+        if (event) {
+          setSelectedYear(event.year.toString());
+          setSelectedMonth(event.month.toString());
+          setSelectedDept("all");
+          setSelectedDay(event.event_date);
+          setDetailEvent(event);
+        } else {
+          toast.info("Este evento não está mais na agenda.");
+        }
+      } catch {
+        if (cancelled) return;
+        toast.error("Não foi possível abrir os detalhes do evento.");
+      }
+      // Limpa o endereço para não reabrir ao recarregar a página.
+      router.replace("/", { scroll: false });
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [linkedEventId, router]);
 
   function checkConflict(date: string) {
     if (!date || !allEvents) {
@@ -159,6 +197,7 @@ export function AgendaView() {
     setForm({
       event_date: "",
       event_time: "",
+      event_location: "",
       activity: "",
       department_id: "",
       is_comissao: false,
@@ -173,6 +212,7 @@ export function AgendaView() {
     setForm({
       event_date: event.event_date,
       event_time: event.event_time || "",
+      event_location: event.event_location || "",
       activity: event.activity,
       department_id: event.department_id || "",
       is_comissao: event.is_comissao || false,
@@ -189,7 +229,13 @@ export function AgendaView() {
       return;
     }
     const method = editingEvent ? "PUT" : "POST";
-    const body = editingEvent ? { ...form, id: editingEvent.id } : form;
+    // Só manda o local quando mudou.
+    const locationChanged = form.event_location.trim() !== (editingEvent?.event_location || "");
+    const body = {
+      ...form,
+      event_location: locationChanged ? form.event_location : undefined,
+      id: editingEvent?.id,
+    };
 
     const res = await fetch("/api/events", {
       method,
@@ -353,7 +399,7 @@ export function AgendaView() {
                           <span className={cn("font-semibold text-sm", form.is_comissao ? "text-red-600 dark:text-red-400" : "text-foreground")}>
                             É uma comissão
                           </span>
-                          <span className="text-xs text-muted-foreground">Destaque em vermelho e notificação</span>
+                          <span className="text-xs text-muted-foreground">Destaque em vermelho e aviso 7 dias e 1 dia antes</span>
                         </span>
                         <span className={cn("relative h-6 w-11 shrink-0 rounded-full transition-colors", form.is_comissao ? "bg-red-500" : "bg-muted-foreground/30")}>
                           <span className={cn("absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all", form.is_comissao ? "left-[22px]" : "left-0.5")} />
@@ -410,6 +456,17 @@ export function AgendaView() {
                           required
                         />
                       </div>
+                      <div className="flex flex-col gap-1.5">
+                        <Label htmlFor="event-location">
+                          Local <span className="font-normal text-muted-foreground">(opcional)</span>
+                        </Label>
+                        <Input
+                          id="event-location"
+                          value={form.event_location}
+                          onChange={(e) => setForm({ ...form, event_location: e.target.value })}
+                          placeholder="Ex.: Sala da secretaria"
+                        />
+                      </div>
                       {!form.is_comissao && (
                         <div className="flex flex-col gap-1.5">
                           <Label>
@@ -435,6 +492,14 @@ export function AgendaView() {
                     </form>
                   </DialogContent>
                 </Dialog>
+                <EventDetailDialog
+                  event={detailEvent}
+                  onClose={() => setDetailEvent(null)}
+                  onEdit={(event) => {
+                    setDetailEvent(null);
+                    openEdit(event);
+                  }}
+                />
               </div>
             </div>
           </CardHeader>
@@ -510,7 +575,7 @@ export function AgendaView() {
                                             ? "bg-muted/50 border-border font-medium" 
                                             : "bg-background border-border"
                                       )}
-                                      title={`${event.event_time || ''} - ${event.activity}${event.departments ? ` (${event.departments.name})` : ''}`}
+                                      title={`${event.event_time || ''} - ${event.activity}${event.departments ? ` (${event.departments.name})` : ''}${event.event_location ? ` · ${event.event_location}` : ''}`}
                                     >
                                       <div className="flex items-center gap-1.5">
                                         {event.departments && !event.is_comissao && (
@@ -604,6 +669,12 @@ export function AgendaView() {
                                   </TableCell>
                                   <TableCell className="text-sm text-foreground">
                                     {event.activity}
+                                    {event.event_location && (
+                                      <span className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground">
+                                        <MapPin className="h-3 w-3 shrink-0" />
+                                        {event.event_location}
+                                      </span>
+                                    )}
                                   </TableCell>
                                   <TableCell>
                                     {event.is_comissao ? (
@@ -685,6 +756,54 @@ function localIsoDate(d: Date) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
+/** Detalhes de um evento, aberto ao tocar na notificação. */
+function EventDetailDialog({ event, onClose, onEdit }: { event: EventItem | null; onClose: () => void; onEdit: (event: EventItem) => void }) {
+  if (!event) return null;
+  const date = formatLongDate(event.event_date);
+  const rows = [
+    { icon: CalendarDays, label: "Data", value: date.charAt(0).toUpperCase() + date.slice(1) },
+    { icon: Clock, label: "Horário", value: event.event_time ? event.event_time.slice(0, 5) : "A definir" },
+    { icon: MapPin, label: "Local", value: event.event_location || "A definir" },
+  ];
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent aria-describedby={undefined}>
+        <DialogHeader>
+          <DialogTitle className="pr-6 text-left leading-snug">{event.activity}</DialogTitle>
+        </DialogHeader>
+        {event.is_comissao ? (
+          <Badge variant="secondary" className="w-fit border bg-red-100 text-red-800 border-red-300 font-semibold">
+            Comissão
+          </Badge>
+        ) : event.departments ? (
+          <Badge variant="outline" className="w-fit font-medium">
+            <span className="w-2 h-2 rounded-full mr-1.5 inline-block" style={{ backgroundColor: event.departments.color }} />
+            {event.departments.name}
+          </Badge>
+        ) : null}
+        <dl className="flex flex-col divide-y divide-border rounded-lg border border-border">
+          {rows.map(({ icon: Icon, label, value }) => (
+            <div key={label} className="flex items-center gap-3 px-3 py-2.5">
+              <Icon className="h-4 w-4 shrink-0 text-primary" />
+              <dt className="w-16 shrink-0 text-sm text-muted-foreground">{label}</dt>
+              <dd className="min-w-0 break-words text-sm font-medium text-foreground">{value}</dd>
+            </div>
+          ))}
+        </dl>
+        <div className="flex gap-2">
+          <Button variant="outline" className="flex-1 gap-1.5" onClick={() => onEdit(event)}>
+            <Pencil className="h-4 w-4" /> Editar
+          </Button>
+          <Button className="flex-1" onClick={onClose}>
+            Fechar
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 /** Linha compacta de evento para o celular: data em destaque à esquerda, toque para editar. */
 function MobileEventRow({ event, onEdit, onDelete }: { event: EventItem; onEdit: () => void; onDelete: () => void }) {
   const date = new Date(event.event_date + "T12:00:00");
@@ -700,7 +819,7 @@ function MobileEventRow({ event, onEdit, onDelete }: { event: EventItem; onEdit:
         </div>
         <div className="min-w-0 flex-1">
           <p className="font-semibold text-sm leading-snug line-clamp-2 text-foreground">{event.activity}</p>
-          <div className="mt-0.5 flex items-center gap-2 text-xs text-muted-foreground min-w-0">
+          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground min-w-0">
             {time && (
               <span className="flex items-center gap-1 shrink-0">
                 <Clock className="h-3 w-3" />
@@ -715,6 +834,12 @@ function MobileEventRow({ event, onEdit, onDelete }: { event: EventItem; onEdit:
                 <span className="truncate">{event.departments.name}</span>
               </span>
             ) : null}
+            {event.event_location && (
+              <span className="flex items-center gap-1 min-w-0">
+                <MapPin className="h-3 w-3 shrink-0" />
+                <span className="truncate">{event.event_location}</span>
+              </span>
+            )}
           </div>
         </div>
       </button>

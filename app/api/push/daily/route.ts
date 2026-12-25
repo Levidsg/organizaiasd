@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server"
 import { createClient } from "@/lib/supabase/server"
-import { comissaoBody, sendPushToAll, todayInBrazil } from "@/lib/push-server"
+import { sendPushToAll, todayInBrazil } from "@/lib/push-server"
+import { addDays, comissaoReminder, eventUrl, REMINDER_DAYS, type ComissaoEvent } from "@/lib/comissao"
 
 /**
- * Lembrete diário (agendado em vercel.json → "schedules"): avisa por push
- * as comissões do dia. Protegido por CRON_SECRET.
+ * Lembretes de comissão (agendado em vercel.json → "schedules"): todo dia avisa
+ * por push as comissões que são daqui a 7 dias e as de amanhã. Protegido por CRON_SECRET.
  */
 export async function GET(request: Request) {
   const secret = process.env.CRON_SECRET
@@ -16,9 +17,10 @@ export async function GET(request: Request) {
   const supabase = await createClient()
   const { data, error } = await supabase
     .from("events")
-    .select("id, activity, event_date, event_time")
+    .select("*")
     .eq("is_comissao", true)
-    .eq("event_date", today)
+    .in("event_date", REMINDER_DAYS.map((n) => addDays(today, n)))
+    .order("event_date")
     .order("event_time")
 
   if (error) {
@@ -27,15 +29,12 @@ export async function GET(request: Request) {
   }
 
   const results = []
-  for (const event of data || []) {
+  for (const event of (data || []) as ComissaoEvent[]) {
+    const reminder = comissaoReminder(event, today)
+    if (!reminder) continue
     results.push(
-      await sendPushToAll({
-        title: "⚠️ Comissão hoje",
-        body: comissaoBody(event.activity, event.event_date, event.event_time),
-        tag: `comissao-${event.id}`,
-        url: "/",
-      }),
+      await sendPushToAll({ title: reminder.title, body: reminder.body, tag: `comissao-${event.id}`, url: eventUrl(event.id) }),
     )
   }
-  return NextResponse.json({ date: today, events: data?.length || 0, results })
+  return NextResponse.json({ date: today, events: results.length, results })
 }

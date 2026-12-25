@@ -90,11 +90,3 @@ export async function sendPushToAll(payload: PushPayload) {
 export function todayInBrazil() {
   return new Intl.DateTimeFormat("en-CA", { timeZone: TIME_ZONE }).format(new Date())
 }
-
-export function comissaoBody(activity: string, eventDate: string, eventTime: string | null) {
-  const d = new Date(`${eventDate}T12:00:00Z`)
-  const text = d.toLocaleDateString("pt-BR", { weekday: "long", day: "2-digit", month: "2-digit", year: "numeric", timeZone: "UTC" })
-  const date = text.charAt(0).toUpperCase() + text.slice(1)
-  const time = eventTime ? eventTime.slice(0, 5) : "horário a definir"
-  return `${activity}\n📅 ${date} às ${time}`
-}
