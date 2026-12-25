@@ -1,29 +1,23 @@
 "use client"
 
 import { useCallback, useEffect, useState } from "react"
+import { useRouter } from "next/navigation"
 import useSWR from "swr"
 import { toast } from "sonner"
 import { ensurePushSubscription, registerServiceWorker } from "@/lib/push-client"
+import { comissaoReminder, eventUrl, type ComissaoEvent } from "@/lib/comissao"
 
 /**
- * Notificações de comissão agendada.
+ * Lembretes de comissão: 7 dias antes e 1 dia antes (regras e textos em lib/comissao.ts).
+ * Agendar uma comissão não avisa ninguém na hora, para não disparar vários avisos
+ * quando a agenda do ano é cadastrada de uma vez. Exceção: comissão de última hora
+ * (hoje ou amanhã) criada, alterada, remarcada ou cancelada, que o servidor avisa na hora.
  * - Ao entrar no site, pede para ativar as notificações (uma vez por sessão, enquanto não decidido).
- * - Avisa sobre comissões dos próximos 7 dias (uma vez por comissão) e de novo no dia.
- * - Novas comissões criadas em outro aparelho chegam pelo sync em tempo real (chave /api/events).
- * - Com permissão, assina o Web Push: o servidor avisa novas comissões e as do dia
- *   mesmo com o site fechado (lib/push-server.ts). Aí os avisos locais viram só alertas no site,
- *   para não repetir a mesma notificação.
+ * - Com permissão, assina o Web Push: o servidor manda os lembretes mesmo com o site fechado
+ *   (app/api/push/daily). Aí os avisos locais viram só alertas no site, para não repetir.
  * - Sem permissão (ou sem suporte, ex.: iPhone fora da tela inicial), mostra o alerta dentro do site.
  */
 
-interface ComissaoEvent {
-  id: string
-  activity: string
-  event_date: string
-  event_time: string | null
-}
-
-const DAYS_AHEAD = 7
 const NOTIFIED_KEY = "comissao-notified"
 const PROMPTED_KEY = "comissao-notif-prompted"
 const ALERTED_KEY = "comissao-alerted"
@@ -37,22 +31,6 @@ const fetcher = async (url: string) => {
 
 function isoDate(d: Date) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
-}
-
-function addDays(iso: string, days: number) {
-  const d = new Date(`${iso}T12:00:00`)
-  d.setDate(d.getDate() + days)
-  return isoDate(d)
-}
-
-function formatLongDate(iso: string) {
-  const d = new Date(`${iso}T12:00:00`)
-  const text = d.toLocaleDateString("pt-BR", { weekday: "long", day: "2-digit", month: "2-digit", year: "numeric" })
-  return text.charAt(0).toUpperCase() + text.slice(1)
-}
-
-function formatTime(time: string | null) {
-  return time ? time.slice(0, 5) : "horário a definir"
 }
 
 function readSet(storage: Storage | undefined, key: string): Set<string> {
@@ -74,14 +52,14 @@ function notificationsSupported() {
   return typeof window !== "undefined" && "Notification" in window
 }
 
-async function showSystemNotification(title: string, body: string, tag: string) {
+async function showSystemNotification(title: string, body: string, tag: string, url: string) {
   const options: NotificationOptions & { vibrate?: number[] } = {
     body,
     tag,
     icon: "/icon.svg",
     requireInteraction: true,
     vibrate: [200, 100, 200],
-    data: { url: "/" },
+    data: { url },
   }
   // No Android, notificações só funcionam pelo service worker.
   if ("serviceWorker" in navigator) {
@@ -98,6 +76,7 @@ async function showSystemNotification(title: string, body: string, tag: string) 
 }
 
 export function ComissaoNotifier() {
+  const router = useRouter()
   const [today, setToday] = useState<string | null>(null)
   const [permission, setPermission] = useState<NotificationPermission | "unsupported">("default")
   const [pushActive, setPushActive] = useState(false)
@@ -118,7 +97,7 @@ export function ComissaoNotifier() {
       })
     else setPushChecked(true)
 
-    // Atualiza a data de tempos em tempos (para o aviso "é hoje" com a aba aberta).
+    // Atualiza a data de tempos em tempos (para os lembretes saírem no dia certo com a aba aberta).
     const timer = setInterval(() => setToday(isoDate(new Date())), RECHECK_MS)
     return () => clearInterval(timer)
   }, [])
@@ -147,7 +126,7 @@ export function ComissaoNotifier() {
     if (prompted) return
     const timer = setTimeout(() => {
       toast("Ativar notificações?", {
-        description: "Receba um alerta sempre que houver comissão agendada, mesmo com o site fechado.",
+        description: "Receba um lembrete 7 dias e 1 dia antes de cada comissão, mesmo com o site fechado.",
         duration: 20000,
         action: { label: "Ativar", onClick: () => void requestPermission() },
         cancel: { label: "Agora não", onClick: () => {} },
@@ -161,11 +140,11 @@ export function ComissaoNotifier() {
   // Dispara as notificações / alertas pendentes.
   useEffect(() => {
     if (!today || !pushChecked || !Array.isArray(data)) return
-    const limit = addDays(today, DAYS_AHEAD)
-    const upcoming = data
-      .filter((e) => e.event_date >= today && e.event_date <= limit)
-      .sort((a, b) => (a.event_date + (a.event_time || "")).localeCompare(b.event_date + (b.event_time || "")))
-    if (upcoming.length === 0) return
+    const due = data.flatMap((event) => {
+      const reminder = comissaoReminder(event, today)
+      return reminder ? [{ event, reminder }] : []
+    })
+    if (due.length === 0) return
 
     // Com push ativo, o servidor já manda as notificações do sistema; aqui fica só o alerta no site.
     const useSystem = permission === "granted" && !pushActive
@@ -173,26 +152,26 @@ export function ComissaoNotifier() {
     const storeKey = useSystem ? NOTIFIED_KEY : ALERTED_KEY
     const seen = readSet(store, storeKey)
 
-    for (const event of upcoming) {
-      const isToday = event.event_date === today
-      const key = `${event.id}|${event.event_date}|${event.event_time || ""}|${isToday ? "hoje" : "agendada"}`
+    for (const { event, reminder } of due) {
+      const key = `${event.id}|${event.event_date}|${event.event_time || ""}|${reminder.days}`
       if (seen.has(key)) continue
       seen.add(key)
 
-      const title = isToday ? "⚠️ Comissão hoje" : "⚠️ Comissão agendada"
-      const when = `${formatLongDate(event.event_date)} às ${formatTime(event.event_time)}`
-      const body = `${event.activity}\n📅 ${when}`
-
-      if (useSystem) {
-        showSystemNotification(title, body, `comissao-${event.id}`).catch(() => {
-          toast.warning(title, { description: body, duration: 10000 })
+      const { title, body } = reminder
+      const url = eventUrl(event.id)
+      const showToast = () =>
+        toast.warning(title, {
+          description: body,
+          descriptionClassName: "whitespace-pre-line",
+          duration: 10000,
+          action: { label: "Ver", onClick: () => router.push(url) },
         })
-      } else {
-        toast.warning(title, { description: body, duration: 10000 })
-      }
+
+      if (useSystem) showSystemNotification(title, body, `comissao-${event.id}`, url).catch(showToast)
+      else showToast()
     }
     writeSet(store, storeKey, seen)
-  }, [data, today, permission, pushActive, pushChecked])
+  }, [data, today, permission, pushActive, pushChecked, router])
 
   return null
 }

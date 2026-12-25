@@ -42,15 +42,24 @@ self.addEventListener("pushsubscriptionchange", (event) => {
   )
 })
 
+// Toque na notificação: leva à agenda com os detalhes do evento, aproveitando
+// a janela do app se já houver uma aberta.
 self.addEventListener("notificationclick", (event) => {
   event.notification.close()
-  const url = (event.notification.data && event.notification.data.url) || "/"
+  const url = new URL((event.notification.data && event.notification.data.url) || "/", self.location.origin).href
   event.waitUntil(
-    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((windows) => {
+    (async () => {
+      const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true })
       for (const win of windows) {
-        if ("focus" in win) return win.focus()
+        try {
+          const focused = await win.focus()
+          await (focused || win).navigate(url)
+          return
+        } catch (e) {
+          // Janela que não dá para focar/navegar: tenta a próxima ou abre uma nova.
+        }
       }
-      return self.clients.openWindow(url)
-    }),
+      await self.clients.openWindow(url)
+    })(),
   )
 })

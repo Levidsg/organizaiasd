@@ -10,8 +10,8 @@ em todos os aparelhos e os avisos de comissão chegam como notificação.
 
 **Agenda** (`/`)
 - Eventos por mês e ano, em lista ou em calendário.
-- Cada evento pode ter horário e departamento (com a cor do departamento).
-- Eventos marcados como **comissão** ficam em destaque e disparam notificação.
+- Cada evento pode ter horário, local e departamento (com a cor do departamento).
+- Eventos marcados como **comissão** ficam em destaque e geram lembretes por notificação.
 
 **Departamentos** (`/departamentos`)
 - Cadastro dos departamentos com nome, diretor, descrição e cor.
@@ -27,8 +27,11 @@ em todos os aparelhos e os avisos de comissão chegam como notificação.
 
 **Para todos**
 - **Tempo real:** o que alguém salva aparece nos outros aparelhos sem recarregar a página.
-- **Notificações de comissão:** aviso quando uma comissão é criada ou muda de data/horário,
-  e um lembrete às 7h no dia da comissão. Chegam mesmo com o app fechado.
+- **Notificações de comissão:** lembretes às 7h, 7 dias antes e 1 dia antes, com data,
+  horário e local. Chegam mesmo com o app fechado, e o toque abre os detalhes na agenda.
+  Agendar não avisa ninguém na hora, a não ser que a comissão seja de última hora
+  (hoje, ou amanhã com o lembrete das 7h já enviado). Nesse mesmo prazo, mudar, remarcar
+  ou apagar a comissão também avisa.
 - **App instalável (PWA):** convite para adicionar à tela de início no iPhone e no Android.
 - **Identificação simples:** a pessoa informa nome e telefone ao entrar (fica salvo no
   aparelho por 24h); o nome é usado no histórico de alterações.
@@ -111,6 +114,7 @@ Os scripts ficam em `scripts/` e são rodados no **SQL Editor** do Supabase, nes
 2. `002_create_admin_and_seed.sql` — libera a edição pública de responsáveis e dirigentes
 3. `002_history_table.sql` — tabela `program_history` (histórico de alterações)
 4. `003_push_subscriptions.sql` — tabela `push_subscriptions` (aparelhos com notificação ativa)
+5. `004_event_location.sql` — coluna `events.event_location` (local do evento)
 
 > **Atenção ao montar um banco novo:** o código usa colunas que esses scripts ainda não
 > criam — `events.event_time`, `events.is_comissao`, `departments.director` e
@@ -137,7 +141,7 @@ app/
     programs/items/        Itens do programa: PATCH só com o que mudou
     history/               Histórico de alterações (GET, POST)
     push/subscribe/        Registra ou remove um aparelho (POST, DELETE)
-    push/daily/            Lembrete diário das comissões (chamado pelo agendamento)
+    push/daily/            Lembretes de comissão, 7 dias e 1 dia antes (chamado pelo agendamento)
 components/
   agenda-view.tsx          Tela da agenda
   departments-view.tsx     Tela de departamentos
@@ -153,6 +157,7 @@ lib/
   export-program.ts        Gera a imagem do programa (canvas)
   realtime.ts              Canal de sincronização (Supabase Broadcast)
   push-client.ts           Assinatura de push no navegador
+  comissao.ts              Quando lembrar de cada comissão e o texto do lembrete
   push-server.ts           Envio de push no servidor
   history-tracker.ts       Registro no histórico
   supabase/                Clientes Supabase (navegador, servidor e admin)
@@ -174,13 +179,14 @@ estiver aberta.
 mudou (`updates`, `inserts` e `deletes`), em vez de regravar o programa inteiro.
 
 **Notificações.** Ao tocar em **Ativar**, o navegador cria uma assinatura de push que é
-salva em `push_subscriptions`. Quando uma comissão é criada ou remarcada, o servidor
-envia a notificação para todos os aparelhos; assinaturas expiradas são removidas
-automaticamente.
+salva em `push_subscriptions`. O servidor envia os lembretes para todos os aparelhos;
+assinaturas expiradas são removidas automaticamente. O toque na notificação abre
+`/?evento=<id>`, que mostra os detalhes do evento na agenda.
 
 **Lembrete diário.** O `vercel.json` agenda `GET /api/push/daily` todo dia às 7h
 (horário de Brasília). A rota só responde com o cabeçalho
-`Authorization: Bearer <CRON_SECRET>` e avisa as comissões do dia.
+`Authorization: Bearer <CRON_SECRET>` e avisa as comissões que são
+daqui a 7 dias e as de amanhã.
 
 ## Deploy
 

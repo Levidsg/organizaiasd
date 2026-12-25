@@ -1,22 +1,30 @@
 import { createClient } from "@/lib/supabase/server"
 import { NextResponse } from "next/server"
-import { comissaoBody, sendPushToAll, todayInBrazil } from "@/lib/push-server"
+import { nowInBrazil, sendPushToAll } from "@/lib/push-server"
+import { calledOffNotice, eventUrl, lastMinuteNotice, type SavedEvent } from "@/lib/comissao"
 
-interface ComissaoFields {
-  id: string
-  activity: string
-  event_date: string
-  event_time: string | null
+/**
+ * Avisa na hora só o que é de última hora (hoje/amanhã), porque o lembrete das 7h já
+ * passou: comissão nova, alterada, cancelada (`next` null) ou remarcada.
+ * Espera o envio terminar (função serverless) e nunca falha o salvamento.
+ */
+async function notifyLastMinute(next: SavedEvent | null, previous: SavedEvent | null) {
+  try {
+    const now = nowInBrazil()
+    const notice = (next && lastMinuteNotice(next, now, previous)) || (previous && calledOffNotice(previous, next, now))
+    const id = (next || previous)?.id
+    if (notice && id) await sendPushToAll({ ...notice, tag: `comissao-${id}`, url: next ? eventUrl(id) : "/" })
+  } catch (err) {
+    console.error("[push] erro ao avisar comissão de última hora:", err)
+  }
 }
 
-/** Push para todos os aparelhos. Espera o envio terminar (função serverless). Nunca falha a requisição. */
-async function notifyComissao(event: ComissaoFields, title: string) {
-  if (event.event_date < todayInBrazil()) return
-  try {
-    await sendPushToAll({ title, body: comissaoBody(event.activity, event.event_date, event.event_time), tag: `comissao-${event.id}`, url: "/" })
-  } catch (err) {
-    console.error("[push] erro ao notificar comissão:", err)
-  }
+/** A coluna event_location só existe depois de rodar scripts/004_event_location.sql. */
+function saveError(error: { message: string }) {
+  const message = error.message.includes("event_location")
+    ? "O campo Local ainda não existe no banco. Rode scripts/004_event_location.sql no Supabase."
+    : error.message
+  return NextResponse.json({ error: message }, { status: 500 })
 }
 
 export async function GET(request: Request) {
@@ -26,6 +34,21 @@ export async function GET(request: Request) {
     const month = searchParams.get("month")
     const year = searchParams.get("year")
     const departmentId = searchParams.get("department_id")
+
+    // Um evento só (aberto pela notificação). null = não existe mais.
+    const id = searchParams.get("id")
+    if (id) {
+      const { data, error } = await supabase
+        .from("events")
+        .select("*, departments(id, name, color)")
+        .eq("id", id)
+        .maybeSingle()
+      if (error) {
+        console.error("[api] GET event by id error:", error.message, error.code)
+        return NextResponse.json({ error: error.message }, { status: 500 })
+      }
+      return NextResponse.json(data)
+    }
 
     let query = supabase
       .from("events")
@@ -78,6 +101,9 @@ export async function POST(request: Request) {
       insertData.is_comissao = true
     }
 
+    const location = typeof body.event_location === "string" ? body.event_location.trim() : ""
+    if (location) insertData.event_location = location
+
     const { data, error } = await supabase
       .from("events")
       .insert(insertData)
@@ -86,9 +112,9 @@ export async function POST(request: Request) {
 
     if (error) {
       console.error("[api] POST events error:", error.message, error.code, error.details, error.hint)
-      return NextResponse.json({ error: error.message }, { status: 500 })
+      return saveError(error)
     }
-    if (data?.is_comissao) await notifyComissao(data, "⚠️ Nova comissão agendada")
+    await notifyLastMinute(data, null)
     return NextResponse.json(data)
   } catch (err) {
     console.error("[api] POST events exception:", err)
@@ -121,12 +147,11 @@ export async function PUT(request: Request) {
 
     updateData.is_comissao = body.is_comissao || false
 
-    // Estado anterior, para só notificar quando a comissão é nova ou muda de data/hora.
-    const { data: previous } = await supabase
-      .from("events")
-      .select("is_comissao, event_date, event_time")
-      .eq("id", body.id)
-      .maybeSingle()
+    // Sem o campo = local não mudou: mantém o que está salvo.
+    if (typeof body.event_location === "string") updateData.event_location = body.event_location.trim() || null
+
+    // Estado anterior, para só avisar quando data, hora ou local mudam.
+    const { data: previous } = await supabase.from("events").select("*").eq("id", body.id).maybeSingle()
 
     const { data, error } = await supabase
       .from("events")
@@ -137,13 +162,9 @@ export async function PUT(request: Request) {
 
     if (error) {
       console.error("[api] PUT events error:", error.message, error.code)
-      return NextResponse.json({ error: error.message }, { status: 500 })
+      return saveError(error)
     }
-    if (data?.is_comissao) {
-      if (!previous?.is_comissao) await notifyComissao(data, "⚠️ Nova comissão agendada")
-      else if (previous.event_date !== data.event_date || (previous.event_time || null) !== (data.event_time || null))
-        await notifyComissao(data, "⚠️ Comissão remarcada")
-    }
+    await notifyLastMinute(data, previous)
     return NextResponse.json(data)
   } catch (err) {
     console.error("[api] PUT events exception:", err)
@@ -159,12 +180,16 @@ export async function DELETE(request: Request) {
 
     if (!id) return NextResponse.json({ error: "ID is required" }, { status: 400 })
 
+    // Guarda antes de apagar, para avisar se era uma comissão de hoje ou amanhã.
+    const { data: previous } = await supabase.from("events").select("*").eq("id", id).maybeSingle()
+
     const { error } = await supabase.from("events").delete().eq("id", id)
 
     if (error) {
       console.error("[api] DELETE events error:", error.message, error.code)
       return NextResponse.json({ error: error.message }, { status: 500 })
     }
+    await notifyLastMinute(null, previous)
     return NextResponse.json({ success: true })
   } catch (err) {
     console.error("[api] DELETE events exception:", err)
