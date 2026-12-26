@@ -21,6 +21,8 @@ em todos os aparelhos e os avisos de comissão chegam como notificação.
 - Todos os campos são editados direto na tabela; cada campo salva sozinho.
 - **Horários automáticos:** preencha o primeiro horário e a duração de cada parte,
   e os horários seguintes são calculados (11:00 + 5 min → 11:05 …).
+- **Ordem das partes:** segure a alça (⠿) da linha e arraste. A duração acompanha a atividade
+  e os horários do trecho são recalculados.
 - **Limpar** apaga só os responsáveis, para reaproveitar o programa na semana seguinte.
 - **Histórico** mostra quem mudou o quê e quando.
 - **Baixar** e **WhatsApp** geram uma imagem do programa, pronta para compartilhar.

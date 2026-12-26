@@ -1,8 +1,8 @@
 "use client"
 
-import { useCallback, useEffect, useRef, useState } from "react"
+import React, { useCallback, useEffect, useRef, useState } from "react"
 import useSWR from "swr"
-import { ClipboardList, Download, Share2, MoreVertical, User, Check, Loader2, Eraser, Plus, Trash2, ChevronUp, ChevronDown, Pencil } from "lucide-react"
+import { ClipboardList, Download, Share2, MoreVertical, User, Check, Loader2, Eraser, Plus, Trash2, ChevronUp, ChevronDown, Pencil, GripVertical } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -14,6 +14,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { cn } from "@/lib/utils"
+import { useRowDrag } from "@/hooks/use-row-drag"
 import { notifyChange } from "@/lib/realtime"
 import { canShareImages, downloadBlob, exportFileName, renderProgramImage, shareImage, type ExportOptions } from "@/lib/export-program"
 import {
@@ -26,6 +27,7 @@ import {
   calcNextTime,
   durationDigits,
   normalizeTime,
+  reorderItems,
   withSortOrder,
   type ItemField,
   type Program,
@@ -167,8 +169,8 @@ const TAB_CONFIGS: Record<TabConfig["type"], TabConfig> = {
 }
 
 // Classes literais (o Tailwind precisa enxergar as strings completas).
-const GRID_BASIC = "md:grid md:grid-cols-[36px_88px_88px_minmax(0,1fr)_minmax(0,260px)_36px] lg:grid-cols-[40px_100px_100px_minmax(0,1fr)_minmax(0,300px)_40px]"
-const GRID_MOVE = "md:grid md:grid-cols-[36px_88px_88px_minmax(0,1fr)_minmax(0,260px)_72px] lg:grid-cols-[40px_100px_100px_minmax(0,1fr)_minmax(0,300px)_80px]"
+const GRID_BASIC = "md:grid md:grid-cols-[60px_88px_88px_minmax(0,1fr)_minmax(0,260px)_36px] lg:grid-cols-[64px_100px_100px_minmax(0,1fr)_minmax(0,300px)_40px]"
+const GRID_MOVE = "md:grid md:grid-cols-[60px_88px_88px_minmax(0,1fr)_minmax(0,260px)_72px] lg:grid-cols-[64px_100px_100px_minmax(0,1fr)_minmax(0,300px)_80px]"
 
 type TabType = "sabado" | "domingo" | "quarta" | "especiais"
 
@@ -353,27 +355,16 @@ function useProgramEditor(programId: string | null) {
     return commitItems(cascadeTimes(next, index - 1), "Linha removida!")
   }
 
-  const moveRow = (index: number, direction: "up" | "down") => {
-    const target = direction === "up" ? index - 1 : index + 1
-    if (target < 0 || target >= items.length) return
-    const next = [...items]
-    ;[next[index], next[target]] = [next[target], next[index]]
-    // Horários ficam na posição; durações acompanham a atividade.
-    const lo = Math.min(index, target)
-    const [a, b] = [next[lo], next[lo + 1]]
-    if (a.time && b.time) {
-      next[lo] = { ...a, time: b.time }
-      next[lo + 1] = { ...b, time: a.time }
-    }
-    return commitItems(cascadeTimes(next, lo), "Ordem alterada!")
-  }
+  /** Move uma linha dentro da seção. `positions` = índices das linhas da seção em `items`. */
+  const reorderRow = (positions: number[], from: number, to: number) =>
+    commitItems(reorderItems(items, positions, from, to), "Ordem alterada!")
 
   const clearResponsibles = async () => {
     if (!window.confirm("Limpar todos os campos de responsáveis?")) return
     return commitItems(items.map((item) => ({ ...item, responsible: "" })), "Responsáveis limpos!")
   }
 
-  return { program, error, items, mutate, saveCell, addRowBelow, addRowAtEnd, deleteRow, moveRow, clearResponsibles, saveHeader }
+  return { program, error, items, mutate, saveCell, addRowBelow, addRowAtEnd, deleteRow, reorderRow, clearResponsibles, saveHeader }
 }
 
 /* ══════════════════════════════════
@@ -470,7 +461,7 @@ function ProgramEditor({
     <div className="flex flex-col gap-3">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-xs md:text-sm text-muted-foreground">
-          <span className="sm:hidden">Toque em um campo para editar.</span>
+          <span className="sm:hidden">Toque para editar. Segure <GripVertical className="inline h-3.5 w-3.5 -mt-0.5" aria-label="a alça" /> e arraste para mudar a ordem.</span>
           <span className="hidden sm:inline">{config.hint}</span>
         </p>
         <div className="grid grid-cols-3 gap-2 sm:flex sm:self-auto sm:flex-wrap [&>button]:px-2 sm:[&>button]:px-3">
@@ -495,7 +486,7 @@ function ProgramEditor({
         </div>
       </div>
 
-      <div className="w-full rounded-lg border border-border shadow-sm bg-card overflow-hidden">
+      <div className="w-full rounded-lg border border-border shadow-sm bg-card overflow-hidden has-[[data-dragging]]:overflow-visible">
         <div className="w-full px-3 py-3 text-center text-sm md:text-base font-bold uppercase tracking-wide text-white" style={{ backgroundColor: config.headerColor }}>
           <div className="flex items-center justify-center gap-1 flex-wrap">
             {config.titleEditable ? (
@@ -524,24 +515,13 @@ function ProgramEditor({
           rows.length === 0 && sIdx > 0 ? null : (
             <div key={section.key}>
               <ColumnHeader label={section.label} theme={section.theme} canMove={config.canMove} mobileTitle={section.mobileTitle} />
-              <div className="flex flex-col">
-                {rows.map(({ item, index }, rowIdx) => (
-                  <ItemRow
-                    key={item.id ?? `new-${index}`}
-                    item={item}
-                    theme={section.theme}
-                    striped={rowIdx % 2 === 0}
-                    canMove={config.canMove}
-                    isFirst={index === 0}
-                    isLast={index === items.length - 1}
-                    centeredResponsible={config.centeredResponsible}
-                    onSave={(field, value) => editor.saveCell(index, field, value)}
-                    onAddBelow={() => editor.addRowBelow(index)}
-                    onDelete={() => editor.deleteRow(index)}
-                    onMove={(dir) => editor.moveRow(index, dir)}
-                  />
-                ))}
-              </div>
+              <SectionRows
+                rows={rows}
+                theme={section.theme}
+                canMove={config.canMove}
+                centeredResponsible={config.centeredResponsible}
+                editor={editor}
+              />
             </div>
           ),
         )}
@@ -598,6 +578,72 @@ function ColumnHeader({ label, theme, canMove, mobileTitle }: { label: string; t
   )
 }
 
+/** Linhas de uma seção, com a alça para arrastar e mudar a ordem. */
+function SectionRows({
+  rows,
+  theme,
+  canMove,
+  centeredResponsible,
+  editor,
+}: {
+  rows: { item: ProgramItem; index: number }[]
+  theme: SectionTheme
+  canMove: boolean
+  centeredResponsible: boolean
+  editor: ReturnType<typeof useProgramEditor>
+}) {
+  const positions = rows.map((r) => r.index)
+  const reorder = (from: number, to: number) => void editor.reorderRow(positions, from, to)
+  const { containerRef, activeId, handleProps } = useRowDrag(
+    rows.map(({ item, index }) => item.id ?? `new-${index}`),
+    reorder,
+  )
+  // Linha nova ainda sendo salva: espera para não gravá-la duas vezes.
+  const saving = rows.some(({ item }) => !item.id)
+
+  return (
+    <div ref={containerRef} className={cn("flex flex-col relative", activeId && "select-none")}>
+      {rows.map(({ item, index }, i) => (
+        <ItemRow
+          key={item.id ?? `new-${index}`}
+          item={item}
+          theme={theme}
+          striped={i % 2 === 0}
+          canMove={canMove}
+          isFirst={i === 0}
+          isLast={i === rows.length - 1}
+          centeredResponsible={centeredResponsible}
+          dragging={activeId !== null && activeId === item.id}
+          grip={rows.length > 1 ? <DragHandle {...(saving ? {} : handleProps(i))} disabled={saving} active={activeId !== null && activeId === item.id} accent={theme.accent} label={item.activity} /> : null}
+          onSave={(field, value) => editor.saveCell(index, field, value)}
+          onAddBelow={() => editor.addRowBelow(index)}
+          onDelete={() => editor.deleteRow(index)}
+          onMove={(dir) => reorder(i, dir === "up" ? i - 1 : i + 1)}
+        />
+      ))}
+    </div>
+  )
+}
+
+/** Alça de arrastar: segurar por um instante solta a linha. */
+function DragHandle({ active, accent, label, ...props }: { active: boolean; accent: string; label: string } & React.ComponentProps<"button">) {
+  return (
+    <button
+      type="button"
+      {...props}
+      className={cn(
+        "w-7 shrink-0 self-stretch grid place-items-center rounded-md select-none [-webkit-touch-callout:none] transition-colors duration-150 disabled:opacity-30",
+        active ? "text-white cursor-grabbing" : "text-gray-500/70 cursor-grab hover:bg-white/50 active:bg-white/70 active:text-gray-700",
+      )}
+      style={active ? { backgroundColor: accent } : undefined}
+      aria-label={`Segure e arraste para mudar a ordem${label ? `: ${label}` : ""}`}
+      title="Segure e arraste para mudar a ordem"
+    >
+      <GripVertical className="h-[18px] w-[18px]" />
+    </button>
+  )
+}
+
 function ItemRow({
   item,
   theme,
@@ -606,6 +652,8 @@ function ItemRow({
   isFirst,
   isLast,
   centeredResponsible,
+  dragging,
+  grip,
   onSave,
   onAddBelow,
   onDelete,
@@ -618,6 +666,8 @@ function ItemRow({
   isFirst: boolean
   isLast: boolean
   centeredResponsible: boolean
+  dragging: boolean
+  grip: React.ReactNode
   onSave: (field: ItemField, value: string) => void
   onAddBelow: () => void
   onDelete: () => void
@@ -630,22 +680,32 @@ function ItemRow({
 
   return (
     <div
+      data-row
+      data-dragging={dragging || undefined}
       className={cn(
         "flex flex-col px-2 py-1.5 md:p-0 border-b relative group",
+        // Solta: levanta da lista, com sombra e contorno na cor da seção.
+        dragging && "z-30 rounded-lg border-transparent shadow-[0_12px_28px_rgba(15,23,42,0.35)] ring-2",
         canMove ? GRID_MOVE : GRID_BASIC,
         pending && "opacity-60",
       )}
-      style={{ backgroundColor: striped ? theme.rowColors[0] : theme.rowColors[1], borderColor: theme.borderColor }}
+      style={{
+        backgroundColor: striped ? theme.rowColors[0] : theme.rowColors[1],
+        borderColor: theme.borderColor,
+        "--tw-ring-color": theme.accent,
+      } as React.CSSProperties}
     >
-      {/* Desktop: adicionar */}
+      {/* Desktop: arrastar / adicionar */}
       <div className="hidden md:flex items-center justify-center">
+        {grip}
         <button type="button" onClick={onAddBelow} disabled={pending} className="p-1 rounded hover:bg-white/50 transition-colors" style={{ color: theme.accent }} title="Adicionar linha abaixo" aria-label="Adicionar linha abaixo">
           <Plus className="h-4 w-4" />
         </button>
       </div>
 
       {/* Celular: horário/tempo à esquerda, atividade/responsável à direita, ações no menu ⋮ */}
-      <div className="flex md:hidden items-start gap-2">
+      <div className="flex md:hidden items-start gap-1.5">
+        {grip && <div className="-ml-1.5 -mr-1 flex self-stretch">{grip}</div>}
         <div className="w-[68px] shrink-0 flex flex-col">
           <EditableCell variant="plain" value={item.time} onSave={(v) => onSave("time", v)} placeholder="Horário" type="time" disabled={pending} className="font-semibold text-[15px]" />
           <EditableCell variant="plain" value={item.duration} onSave={(v) => onSave("duration", v)} placeholder="Tempo" type="duration" disabled={pending} className="text-xs text-gray-600" />

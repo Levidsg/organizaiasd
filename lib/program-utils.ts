@@ -117,6 +117,30 @@ export function cascadeTimes(items: ProgramItem[], fromIndex: number): ProgramIt
   return result
 }
 
+/**
+ * Move uma linha dentro de um grupo (a seção na tela). `positions` são os índices
+ * das linhas do grupo em `items`; `from`/`to` são posições dentro do grupo.
+ * O primeiro horário do trecho mexido fica no lugar, a duração acompanha a atividade
+ * e os horários seguintes do trecho são recalculados. Fora do trecho nada muda.
+ */
+export function reorderItems(items: ProgramItem[], positions: number[], from: number, to: number): ProgramItem[] {
+  if (from === to || positions[from] === undefined || positions[to] === undefined) return items
+  const group = positions.map((i) => items[i])
+  const [moved] = group.splice(from, 1)
+  group.splice(to, 0, moved)
+
+  const result = [...items]
+  const lo = Math.min(from, to)
+  const hi = Math.max(from, to)
+  for (let i = lo; i <= hi; i++) {
+    const slotTime = items[positions[i]].time
+    const previous = i > lo ? result[positions[i - 1]] : null
+    const time = (previous && calcNextTime(previous.time, previous.duration)) || slotTime
+    result[positions[i]] = { ...group[i], time }
+  }
+  return result
+}
+
 export function withSortOrder(items: ProgramItem[]): ProgramItem[] {
   return items.map((item, i) => (item.sort_order === i ? item : { ...item, sort_order: i }))
 }
