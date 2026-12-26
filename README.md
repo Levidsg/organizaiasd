@@ -21,6 +21,9 @@ em todos os aparelhos e os avisos de comissão chegam como notificação.
 - Todos os campos são editados direto na tabela; cada campo salva sozinho.
 - **Especiais** têm também **Status** e **Detalhes** (texto livre). Tocar em "Aguardando início"
   inicia a parte, e a que estava em andamento vira "Finalizado" sozinha.
+- **Blocos** (Especiais): faixas com título que separam momentos do programa. Cada bloco tem seu
+  próprio horário; arrastar a faixa move o bloco inteiro. No banco, é uma linha de
+  `program_items` com `section = 'Bloco'` e o nome em `activity`.
 - **Horários automáticos:** preencha o primeiro horário e a duração de cada parte,
   e os horários seguintes são calculados (11:00 + 5 min → 11:05 …).
 - **Ordem das partes:** segure a alça (⠿) da linha e arraste. A duração acompanha a atividade

@@ -14,6 +14,12 @@ export interface ExportSection {
   rowColors: [string, string]
   borderColor: string
   items: ProgramItem[]
+  /** Faixa com o nome do bloco (programas especiais). */
+  band?: string
+  /** Cor dos títulos das colunas, se for diferente da faixa. */
+  headColor?: string
+  /** Continuação da mesma tabela: não repete os títulos das colunas. */
+  hideColumns?: boolean
 }
 
 export interface ExportOptions {
@@ -113,6 +119,7 @@ export async function renderProgramImage(opts: ExportOptions): Promise<Blob> {
   const fontTitle = `700 34px ${family}`
   const fontSubtitle = `600 25px ${family}`
   const fontColHeader = `700 19px ${family}`
+  const fontBand = `700 23px ${family}`
   const fontCell = `400 ${FONT_SIZE}px ${family}`
   const fontCellStrong = `600 ${FONT_SIZE}px ${family}`
 
@@ -125,6 +132,8 @@ export async function renderProgramImage(opts: ExportOptions): Promise<Blob> {
   const headerHeight = 28 + titleLines.length * 42 + (subtitleLines.length ? 6 + subtitleLines.length * 34 : 0) + 24
 
   const COL_HEADER_H = 46
+  const BAND_H = 50
+  const isEmpty = (section: ExportSection) => section.items.length === 0 && section.band === undefined
   m.font = fontCell
   const measured = opts.sections.map((section) => ({
     section,
@@ -140,7 +149,11 @@ export async function renderProgramImage(opts: ExportOptions): Promise<Blob> {
   }))
 
   const bodyHeight = measured.reduce(
-    (sum, s) => sum + (s.rows.length ? COL_HEADER_H + s.rows.reduce((a, r) => a + r.height, 0) : 0),
+    (sum, s) =>
+      sum +
+      (isEmpty(s.section)
+        ? 0
+        : (s.section.hideColumns ? 0 : COL_HEADER_H) + (s.section.band !== undefined ? BAND_H : 0) + s.rows.reduce((a, r) => a + r.height, 0)),
     0,
   )
   const height = headerHeight + bodyHeight
@@ -185,20 +198,32 @@ export async function renderProgramImage(opts: ExportOptions): Promise<Blob> {
   }
 
   for (const { section, rows } of measured) {
-    if (!rows.length) continue
+    if (isEmpty(section)) continue
 
-    // Cabeçalho das colunas
-    ctx.fillStyle = section.columnColor
-    ctx.fillRect(0, y, WIDTH, COL_HEADER_H)
-    ctx.fillStyle = "#ffffff"
-    ctx.font = fontColHeader
-    const headerY = y + COL_HEADER_H / 2
-    drawText("HORÁRIO", cols.time, headerY)
-    drawText("TEMPO", cols.duration, headerY)
-    drawText(section.label.toUpperCase(), cols.activity, headerY)
-    drawText("RESPONSÁVEL", cols.responsible, headerY)
-    if (withDetails) drawText("DETALHES", cols.details, headerY)
-    y += COL_HEADER_H
+    if (!section.hideColumns) {
+      // Cabeçalho das colunas
+      ctx.fillStyle = section.headColor ?? section.columnColor
+      ctx.fillRect(0, y, WIDTH, COL_HEADER_H)
+      ctx.fillStyle = "#ffffff"
+      ctx.font = fontColHeader
+      const headerY = y + COL_HEADER_H / 2
+      drawText("HORÁRIO", cols.time, headerY)
+      drawText("TEMPO", cols.duration, headerY)
+      drawText(section.label.toUpperCase(), cols.activity, headerY)
+      drawText("RESPONSÁVEL", cols.responsible, headerY)
+      if (withDetails) drawText("DETALHES", cols.details, headerY)
+      y += COL_HEADER_H
+    }
+
+    if (section.band !== undefined) {
+      ctx.fillStyle = section.columnColor
+      ctx.fillRect(0, y, WIDTH, BAND_H)
+      ctx.fillStyle = "#ffffff"
+      ctx.font = fontBand
+      ctx.textAlign = "center"
+      ctx.fillText(section.band.toUpperCase(), WIDTH / 2, y + BAND_H / 2 + 1, WIDTH - PAD_X * 2)
+      y += BAND_H
+    }
 
     rows.forEach((row, index) => {
       ctx.fillStyle = section.rowColors[index % 2]
