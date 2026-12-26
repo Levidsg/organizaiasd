@@ -36,8 +36,13 @@ export function formatTimeInput(raw: string): string {
   if (raw.includes(":")) {
     const [h, ...rest] = raw.split(":")
     const cleanH = h.replace(/\D/g, "").slice(0, 2)
-    const cleanM = rest.join("").replace(/\D/g, "").slice(0, 2)
-    return `${cleanH}:${cleanM}`
+    const digitsM = rest.join("").replace(/\D/g, "")
+    // Digitando "1031" direto, os 3 primeiros viraram "1:03"; o 4º reagrupa em "10:31".
+    if (cleanH.length === 1 && digitsM.length === 3) {
+      const hour = cleanH + digitsM[0]
+      if (Number(hour) <= 23) return `${hour}:${digitsM.slice(1)}`
+    }
+    return `${cleanH}:${digitsM.slice(0, 2)}`
   }
 
   const digits = raw.replace(/\D/g, "").slice(0, 4)
