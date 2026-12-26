@@ -740,19 +740,21 @@ function ItemRow({
         // Solta: levanta da lista, com sombra e contorno na cor da seção.
         dragging && "z-30 rounded-lg border-transparent shadow-[0_12px_28px_rgba(15,23,42,0.35)] ring-2",
         layout.row,
-        // Nos cartões, a cor da linha mostra o andamento.
-        running && "max-xl:bg-[#cdeed7]",
-        finished && "max-xl:bg-[#e9e9ed]",
+        tracking && "transition-colors duration-300 [&>*]:transition-opacity [&>*]:duration-300",
+        // Acontecendo agora: linha "acesa", com contorno e brilho.
+        running && "z-10 bg-[#bdeccb] ring-2 ring-inset shadow-[0_0_18px_rgba(22,163,74,0.45)]",
+        // Já passou: linha apagada, que só volta a ficar nítida para editar.
+        finished && "bg-[#e6e6ea] [--fade:0.45] [&>*]:opacity-[var(--fade)] xl:hover:[--fade:1] has-[input]:[--fade:1] has-[textarea]:[--fade:1]",
         pending && "opacity-60",
       )}
       style={{
         "--row-bg": striped ? theme.rowColors[0] : theme.rowColors[1],
         borderColor: theme.borderColor,
-        "--tw-ring-color": theme.accent,
+        "--tw-ring-color": running ? "#16a34a" : theme.accent,
       } as React.CSSProperties}
     >
       {/* Parte acontecendo agora: faixa na borda da linha. */}
-      {running && <span aria-hidden className="absolute inset-y-0 left-0 w-1 bg-green-600" />}
+      {running && <span aria-hidden className="absolute inset-y-0 left-0 w-1.5 bg-green-600" />}
 
       {/* Desktop: arrastar / adicionar */}
       <div className={cn(layout.wide, "items-center justify-center")}>
@@ -765,17 +767,17 @@ function ItemRow({
       {/* Celular: horário/tempo à esquerda, atividade/responsável à direita, ações no menu ⋮ */}
       <div className={cn(layout.narrow, "items-start gap-1.5")}>
         {grip && <div className="-ml-1.5 -mr-1 flex self-stretch">{grip}</div>}
-        <div className={cn("w-[68px] shrink-0 flex flex-col", finished && "opacity-65")}>
+        <div className="w-[68px] shrink-0 flex flex-col">
           <EditableCell variant="plain" value={item.time} onSave={(v) => onSave("time", v)} placeholder="Horário" type="time" disabled={pending} className="font-semibold text-[15px]" />
           <EditableCell variant="plain" value={item.duration} onSave={(v) => onSave("duration", v)} placeholder="Tempo" type="duration" disabled={pending} className="text-xs text-gray-600" />
         </div>
-        <div className={cn("flex-1 min-w-0 flex flex-col", finished && "opacity-65")}>
+        <div className="flex-1 min-w-0 flex flex-col">
           {running && (
             <span className="px-1.5 pt-1 flex items-center gap-1.5 text-xs font-semibold text-green-800">
               <span className="h-2 w-2 rounded-full bg-green-600 motion-safe:animate-pulse" /> {STATUS_LABELS.em_andamento}
             </span>
           )}
-          <EditableCell variant="plain" value={item.activity} onSave={(v) => onSave("activity", v)} placeholder="Atividade" disabled={pending} className="font-medium text-sm leading-snug" />
+          <EditableCell variant="plain" value={item.activity} onSave={(v) => onSave("activity", v)} placeholder="Atividade" disabled={pending} className={cn("font-medium text-sm leading-snug", running && "font-bold text-base leading-snug")} />
           <EditableCell
             variant="plain"
             value={item.responsible}
