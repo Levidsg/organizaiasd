@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react"
 import useSWR from "swr"
-import { ClipboardList, Download, Share2, MoreVertical, User, Check, Loader2, Eraser, Plus, Trash2, Pencil, GripVertical, Play, RotateCcw, FileText, Clock } from "lucide-react"
+import { ClipboardList, Download, Share2, MoreVertical, User, Check, Loader2, Eraser, Plus, Trash2, Pencil, GripVertical, Play, Square, RotateCcw, FileText, Clock } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -647,6 +647,11 @@ function SectionRows({
   )
   // Linha nova ainda sendo salva: espera para não gravá-la duas vezes.
   const saving = rows.some(({ item }) => !item.id)
+  // Próxima parte a iniciar: o botão dela ganha destaque.
+  const isWaiting = (item: ProgramItem) => (item.status ?? "aguardando") === "aguardando"
+  const runningAt = rows.findIndex(({ item }) => item.status === "em_andamento")
+  const nextAfter = rows.findIndex(({ item }, i) => i > runningAt && isWaiting(item))
+  const nextAt = nextAfter >= 0 ? nextAfter : rows.findIndex(({ item }) => isWaiting(item))
 
   return (
     <div ref={containerRef} className={cn("flex flex-col relative", activeId && "select-none")}>
@@ -657,6 +662,7 @@ function SectionRows({
           theme={theme}
           striped={i % 2 === 0}
           tracking={tracking}
+          isNext={i === nextAt}
           centeredResponsible={centeredResponsible}
           dragging={activeId !== null && activeId === item.id}
           grip={rows.length > 1 ? <DragHandle {...(saving ? {} : handleProps(i))} disabled={saving} active={activeId !== null && activeId === item.id} accent={theme.accent} label={item.activity} /> : null}
@@ -694,6 +700,7 @@ function ItemRow({
   theme,
   striped,
   tracking,
+  isNext,
   centeredResponsible,
   dragging,
   grip,
@@ -706,6 +713,7 @@ function ItemRow({
   theme: SectionTheme
   striped: boolean
   tracking: boolean
+  isNext: boolean
   centeredResponsible: boolean
   dragging: boolean
   grip: React.ReactNode
@@ -719,6 +727,7 @@ function ItemRow({
   const layout = tracking ? LAYOUT_TRACKING : LAYOUT_BASIC
   const status = item.status ?? "aguardando"
   const running = tracking && status === "em_andamento"
+  const finished = tracking && status === "finalizado"
   const timeCell = <EditableCell value={item.time} onSave={(v) => onSave("time", v)} placeholder="Horário" type="time" disabled={pending} />
   const durationCell = <EditableCell value={item.duration} onSave={(v) => onSave("duration", v)} placeholder="Tempo" type="duration" disabled={pending} />
 
@@ -727,14 +736,17 @@ function ItemRow({
       data-row
       data-dragging={dragging || undefined}
       className={cn(
-        "flex flex-col px-2 py-1.5 border-b relative group",
+        "flex flex-col px-2 py-1.5 border-b relative group bg-[var(--row-bg)]",
         // Solta: levanta da lista, com sombra e contorno na cor da seção.
         dragging && "z-30 rounded-lg border-transparent shadow-[0_12px_28px_rgba(15,23,42,0.35)] ring-2",
         layout.row,
+        // Nos cartões, a cor da linha mostra o andamento.
+        running && "max-xl:bg-[#cdeed7]",
+        finished && "max-xl:bg-[#e9e9ed]",
         pending && "opacity-60",
       )}
       style={{
-        backgroundColor: striped ? theme.rowColors[0] : theme.rowColors[1],
+        "--row-bg": striped ? theme.rowColors[0] : theme.rowColors[1],
         borderColor: theme.borderColor,
         "--tw-ring-color": theme.accent,
       } as React.CSSProperties}
@@ -753,15 +765,15 @@ function ItemRow({
       {/* Celular: horário/tempo à esquerda, atividade/responsável à direita, ações no menu ⋮ */}
       <div className={cn(layout.narrow, "items-start gap-1.5")}>
         {grip && <div className="-ml-1.5 -mr-1 flex self-stretch">{grip}</div>}
-        <div className="w-[68px] shrink-0 flex flex-col">
+        <div className={cn("w-[68px] shrink-0 flex flex-col", finished && "opacity-65")}>
           <EditableCell variant="plain" value={item.time} onSave={(v) => onSave("time", v)} placeholder="Horário" type="time" disabled={pending} className="font-semibold text-[15px]" />
           <EditableCell variant="plain" value={item.duration} onSave={(v) => onSave("duration", v)} placeholder="Tempo" type="duration" disabled={pending} className="text-xs text-gray-600" />
         </div>
-        <div className="flex-1 min-w-0 flex flex-col">
-          {tracking && (
-            <div className="px-1.5 pt-1 pb-0.5">
-              <StatusControl status={status} disabled={pending} onChange={onStatus} activity={item.activity} />
-            </div>
+        <div className={cn("flex-1 min-w-0 flex flex-col", finished && "opacity-65")}>
+          {running && (
+            <span className="px-1.5 pt-1 flex items-center gap-1.5 text-xs font-semibold text-green-800">
+              <span className="h-2 w-2 rounded-full bg-green-600 motion-safe:animate-pulse" /> {STATUS_LABELS.em_andamento}
+            </span>
           )}
           <EditableCell variant="plain" value={item.activity} onSave={(v) => onSave("activity", v)} placeholder="Atividade" disabled={pending} className="font-medium text-sm leading-snug" />
           <EditableCell
@@ -787,7 +799,10 @@ function ItemRow({
             />
           )}
         </div>
-        <RowMenu pending={pending} accent={theme.accent} onAddBelow={onAddBelow} onDelete={onDelete} />
+        <div className="shrink-0 flex flex-col items-center gap-1">
+          {tracking && <StatusControl compact highlight={isNext} accent={theme.accent} status={status} disabled={pending} onChange={onStatus} activity={item.activity} />}
+          <RowMenu pending={pending} accent={theme.accent} onAddBelow={onAddBelow} onDelete={onDelete} />
+        </div>
       </div>
 
       {tracking && (
@@ -836,14 +851,35 @@ const STATUS_LABELS: Record<ItemStatus, string> = {
 }
 
 /** Status da parte: um toque em "Aguardando" inicia; nos outros, abre as opções. */
-function StatusControl({ status, activity, disabled, onChange }: { status: ItemStatus; activity: string; disabled: boolean; onChange: (status: ItemStatus) => void }) {
+function StatusControl({
+  status,
+  activity,
+  disabled,
+  onChange,
+  compact,
+  highlight,
+  accent,
+}: {
+  status: ItemStatus
+  activity: string
+  disabled: boolean
+  onChange: (status: ItemStatus) => void
+  /** Botão redondo só com ícone (cartões das telas menores). */
+  compact?: boolean
+  highlight?: boolean
+  accent?: string
+}) {
   const cls = "h-8 px-2.5 rounded-full border text-xs font-semibold whitespace-nowrap inline-flex items-center gap-1.5 transition-colors disabled:opacity-50"
+  const round = "mt-1 h-10 w-10 rounded-full border-2 grid place-items-center transition active:scale-95 disabled:opacity-50"
   const suffix = activity ? `: ${activity}` : ""
 
   if (status === "aguardando") {
     return (
-      <button type="button" disabled={disabled} onClick={() => onChange("em_andamento")} title="Iniciar" aria-label={`${STATUS_LABELS.aguardando}. Iniciar${suffix}`} className={cn(cls, "border-gray-400/60 bg-white/70 text-gray-700 hover:bg-white active:bg-white")}>
-        <Play className="h-3 w-3 fill-current" /> {STATUS_LABELS.aguardando}
+      <button type="button" disabled={disabled} onClick={() => onChange("em_andamento")} title="Iniciar" aria-label={`${STATUS_LABELS.aguardando}. Iniciar${suffix}`}
+        className={compact ? cn(round, "bg-white/60") : cn(cls, "border-gray-400/60 bg-white/70 text-gray-700 hover:bg-white active:bg-white")}
+        style={compact ? { borderColor: accent, color: highlight ? "#fff" : accent, ...(highlight && { backgroundColor: accent }) } : undefined}
+      >
+        <Play className={cn("fill-current", compact ? "h-4 w-4 translate-x-px" : "h-3 w-3")} /> {!compact && STATUS_LABELS.aguardando}
       </button>
     )
   }
@@ -852,12 +888,18 @@ function StatusControl({ status, activity, disabled, onChange }: { status: ItemS
   return (
     <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild>
-        <button type="button" disabled={disabled} aria-label={`${STATUS_LABELS[status]}. Mudar status${suffix}`} className={cn(cls, running ? "border-green-700 bg-green-700 text-white" : "border-transparent bg-gray-500/15 text-gray-600")}>
-          {running ? <span className="h-2 w-2 rounded-full bg-white motion-safe:animate-pulse" /> : <Check className="h-3.5 w-3.5" />}
-          {STATUS_LABELS[status]}
+        <button type="button" disabled={disabled} aria-label={`${STATUS_LABELS[status]}. Mudar status${suffix}`} className={cn(compact ? round : cls, running ? "border-green-700 bg-green-700 text-white" : "border-transparent bg-gray-500/15 text-gray-600")}>
+          {compact ? (
+            running ? <Square className="h-3.5 w-3.5 fill-current" /> : <Check className="h-5 w-5" />
+          ) : (
+            <>
+              {running ? <span className="h-2 w-2 rounded-full bg-white motion-safe:animate-pulse" /> : <Check className="h-3.5 w-3.5" />}
+              {STATUS_LABELS[status]}
+            </>
+          )}
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-56">
+      <DropdownMenuContent align={compact ? "end" : "start"} className="w-56">
         {running ? (
           <DropdownMenuItem onSelect={() => onChange("finalizado")} className="gap-2 py-2.5">
             <Check className="h-4 w-4" /> Finalizar
