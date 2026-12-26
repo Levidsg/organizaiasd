@@ -1,7 +1,8 @@
 import { createClient } from "@/lib/supabase/server"
 import { NextResponse } from "next/server"
+import { missingColumnsMessage } from "@/lib/program-utils"
 
-const EDITABLE_FIELDS = ["section", "time", "duration", "activity", "responsible", "sort_order"] as const
+const EDITABLE_FIELDS = ["section", "time", "duration", "activity", "responsible", "sort_order", "status", "details"] as const
 
 function pickFields(item: Record<string, unknown>) {
   const out: Record<string, unknown> = {}
@@ -13,7 +14,8 @@ function pickFields(item: Record<string, unknown>) {
 
 function fail(context: string, message: string, status = 500) {
   console.error(`[program_items] ${context}:`, message)
-  return NextResponse.json({ error: message }, { status })
+  const userMessage = missingColumnsMessage(message)
+  return NextResponse.json({ error: userMessage ?? message, ...(userMessage && { userMessage }) }, { status })
 }
 
 /**

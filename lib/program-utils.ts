@@ -1,3 +1,6 @@
+/** Andamento de uma parte (só nos programas especiais). */
+export type ItemStatus = "aguardando" | "em_andamento" | "finalizado"
+
 export interface ProgramItem {
   id?: string
   section: string
@@ -6,6 +9,8 @@ export interface ProgramItem {
   activity: string
   responsible: string
   sort_order: number
+  status?: ItemStatus
+  details?: string
 }
 
 export interface Program {
@@ -25,7 +30,7 @@ export interface ProgramListItem {
   program_type: string
 }
 
-export type ItemField = "time" | "duration" | "activity" | "responsible"
+export type ItemField = "time" | "duration" | "activity" | "responsible" | "details"
 
 export const ESCOLA_SABATINA = "Escola Sabatina"
 
@@ -141,6 +146,23 @@ export function reorderItems(items: ProgramItem[], positions: number[], from: nu
   return result
 }
 
+/**
+ * Muda o andamento de uma parte. Ao iniciar uma, a que estava em andamento é
+ * finalizada sozinha, junto com as anteriores que tenham ficado sem iniciar.
+ * Reabrir uma já finalizada é voltar atrás: a que estava em andamento depois
+ * dela volta a aguardar.
+ */
+export function applyStatus(items: ProgramItem[], index: number, status: ItemStatus): ProgramItem[] {
+  const goingBack = items[index]?.status === "finalizado"
+  return items.map((item, i) => {
+    if (i === index) return { ...item, status }
+    if (status !== "em_andamento") return item
+    if (i < index) return item.status === "finalizado" ? item : { ...item, status: "finalizado" }
+    if (item.status === "em_andamento") return { ...item, status: goingBack ? "aguardando" : "finalizado" }
+    return item
+  })
+}
+
 export function withSortOrder(items: ProgramItem[]): ProgramItem[] {
   return items.map((item, i) => (item.sort_order === i ? item : { ...item, sort_order: i }))
 }
@@ -151,7 +173,7 @@ export interface ItemsDiff {
   deletes: string[]
 }
 
-const DIFF_FIELDS = ["section", "time", "duration", "activity", "responsible", "sort_order"] as const
+const DIFF_FIELDS = ["section", "time", "duration", "activity", "responsible", "sort_order", "status", "details"] as const
 
 /** Diferença mínima entre duas versões da lista: só envia o que mudou (evita sobrescrever edições de outras pessoas). */
 export function diffItems(before: ProgramItem[], after: ProgramItem[]): ItemsDiff {
@@ -188,4 +210,11 @@ export function formatDate(dateStr: string) {
   const d = new Date(`${dateStr}T12:00:00`)
   if (isNaN(d.getTime())) return dateStr
   return d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", year: "2-digit" })
+}
+
+/** Aviso claro quando o banco ainda não tem as colunas dos programas especiais. */
+export function missingColumnsMessage(dbError: string): string | null {
+  return /column/i.test(dbError) && /\b(status|details)\b/.test(dbError)
+    ? "Status e Detalhes ainda não existem no banco. Rode scripts/005_special_program_status_details.sql no Supabase."
+    : null
 }

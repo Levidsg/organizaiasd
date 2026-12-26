@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react"
 import useSWR from "swr"
-import { ClipboardList, Download, Share2, MoreVertical, User, Check, Loader2, Eraser, Plus, Trash2, ChevronUp, ChevronDown, Pencil, GripVertical } from "lucide-react"
+import { ClipboardList, Download, Share2, MoreVertical, User, Check, Loader2, Eraser, Plus, Trash2, Pencil, GripVertical, Play, RotateCcw, FileText, Clock } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -18,6 +18,7 @@ import { useRowDrag } from "@/hooks/use-row-drag"
 import { notifyChange } from "@/lib/realtime"
 import { canShareImages, downloadBlob, exportFileName, renderProgramImage, shareImage, type ExportOptions } from "@/lib/export-program"
 import {
+  applyStatus,
   cascadeTimes,
   diffItems,
   ESCOLA_SABATINA,
@@ -30,6 +31,7 @@ import {
   reorderItems,
   withSortOrder,
   type ItemField,
+  type ItemStatus,
   type Program,
   type ProgramItem,
   type ProgramListItem,
@@ -69,8 +71,9 @@ interface TabConfig {
   titleEditable: boolean
   showDate: boolean
   leaderPlaceholder: string
-  canMove: boolean
   centeredResponsible: boolean
+  /** Colunas Status e Detalhes (programas especiais). */
+  tracking?: boolean
   hint: string
   sections: SectionConfig[]
 }
@@ -85,7 +88,6 @@ const TAB_CONFIGS: Record<TabConfig["type"], TabConfig> = {
     titleEditable: false,
     showDate: true,
     leaderPlaceholder: "Definir dirigentes",
-    canMove: false,
     centeredResponsible: true,
     hint: "Toque nos campos para editar. Ao mudar horário ou tempo, os horários seguintes se ajustam.",
     sections: [
@@ -113,7 +115,6 @@ const TAB_CONFIGS: Record<TabConfig["type"], TabConfig> = {
     titleEditable: false,
     showDate: true,
     leaderPlaceholder: "Definir dirigentes",
-    canMove: false,
     centeredResponsible: false,
     hint: "Todos os campos são editáveis. Limpar afeta somente responsáveis.",
     sections: [
@@ -133,7 +134,6 @@ const TAB_CONFIGS: Record<TabConfig["type"], TabConfig> = {
     titleEditable: false,
     showDate: false,
     leaderPlaceholder: "Definir dirigentes",
-    canMove: true,
     centeredResponsible: false,
     hint: "Todos os campos são editáveis. Limpar afeta somente responsáveis.",
     sections: [
@@ -153,9 +153,9 @@ const TAB_CONFIGS: Record<TabConfig["type"], TabConfig> = {
     titleEditable: true,
     showDate: true,
     leaderPlaceholder: "Dirigente",
-    canMove: true,
     centeredResponsible: false,
-    hint: "Todos os campos são editáveis. Use as setas para reordenar.",
+    tracking: true,
+    hint: "Toque no status para iniciar uma parte: a anterior é finalizada sozinha.",
     sections: [
       {
         key: "main",
@@ -169,8 +169,19 @@ const TAB_CONFIGS: Record<TabConfig["type"], TabConfig> = {
 }
 
 // Classes literais (o Tailwind precisa enxergar as strings completas).
-const GRID_BASIC = "md:grid md:grid-cols-[60px_88px_88px_minmax(0,1fr)_minmax(0,260px)_36px] lg:grid-cols-[64px_100px_100px_minmax(0,1fr)_minmax(0,300px)_40px]"
-const GRID_MOVE = "md:grid md:grid-cols-[60px_88px_88px_minmax(0,1fr)_minmax(0,260px)_72px] lg:grid-cols-[64px_100px_100px_minmax(0,1fr)_minmax(0,300px)_80px]"
+// A tabela aparece a partir de `md`; com Status e Detalhes ela precisa de mais largura e
+// só aparece a partir de `xl` (abaixo disso, cartões).
+const LAYOUT_BASIC = {
+  row: "md:p-0 md:grid md:grid-cols-[60px_88px_88px_minmax(0,1fr)_minmax(0,260px)_36px] lg:grid-cols-[64px_100px_100px_minmax(0,1fr)_minmax(0,300px)_40px]",
+  wide: "hidden md:flex",
+  narrow: "flex md:hidden",
+}
+const LAYOUT_TRACKING = {
+  row: "xl:p-0 xl:grid xl:grid-cols-[60px_162px_92px_92px_minmax(0,1.2fr)_minmax(0,0.8fr)_minmax(0,1.1fr)_36px]",
+  wide: "hidden xl:flex",
+  narrow: "flex xl:hidden",
+}
+const GRID_CREATE = "lg:p-0 lg:gap-0 lg:grid lg:grid-cols-[40px_100px_100px_minmax(0,1.2fr)_minmax(0,0.8fr)_minmax(0,1.1fr)_40px]"
 
 type TabType = "sabado" | "domingo" | "quarta" | "especiais"
 
@@ -276,8 +287,10 @@ function useProgramEditor(programId: string | null) {
         })
         ok = res.ok
         if (res.status === 409) toast.warning("Este programa foi alterado em outro dispositivo. Os dados foram atualizados.")
-        else if (!ok) toast.error("Não foi possível salvar. Tente novamente.")
-        else if (successMessage) toast.success(successMessage)
+        else if (!ok) {
+          const data = await res.json().catch(() => null)
+          toast.error(data?.userMessage ?? "Não foi possível salvar. Tente novamente.")
+        } else if (successMessage) toast.success(successMessage)
         if (res.ok || res.status === 409) notifyChange("programs", current.id)
       } catch {
         toast.error("Sem conexão. A alteração não foi salva.")
@@ -359,12 +372,35 @@ function useProgramEditor(programId: string | null) {
   const reorderRow = (positions: number[], from: number, to: number) =>
     commitItems(reorderItems(items, positions, from, to), "Ordem alterada!")
 
+  const setStatus = async (index: number, status: ItemStatus) => {
+    const before = items
+    const next = applyStatus(items, index, status)
+    if (!(await commitItems(next))) return
+    const name = items[index].activity || "Parte sem nome"
+    toast.success(`${name}: ${STATUS_LABELS[status].toLowerCase()}`, {
+      action: {
+        label: "Desfazer",
+        onClick: () => {
+          // Devolve só os status que esta ação mudou, sem mexer no que veio depois.
+          const changed = new Map(before.filter((item, i) => item.status !== next[i].status).map((item) => [item.id, item.status ?? "aguardando"]))
+          const current = programRef.current?.program_items || []
+          void commitItems(current.map((item) => (changed.has(item.id) ? { ...item, status: changed.get(item.id) } : item)), "Desfeito!")
+        },
+      },
+    })
+  }
+
+  const resetStatus = () => {
+    if (!window.confirm("Voltar todas as partes para Aguardando início?")) return
+    return commitItems(items.map((item) => ({ ...item, status: "aguardando" as const })), "Status reiniciado!")
+  }
+
   const clearResponsibles = async () => {
     if (!window.confirm("Limpar todos os campos de responsáveis?")) return
     return commitItems(items.map((item) => ({ ...item, responsible: "" })), "Responsáveis limpos!")
   }
 
-  return { program, error, items, mutate, saveCell, addRowBelow, addRowAtEnd, deleteRow, reorderRow, clearResponsibles, saveHeader }
+  return { program, error, items, mutate, saveCell, addRowBelow, addRowAtEnd, deleteRow, reorderRow, setStatus, resetStatus, clearResponsibles, saveHeader }
 }
 
 /* ══════════════════════════════════
@@ -469,6 +505,11 @@ function ProgramEditor({
             {clearing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Eraser className="h-4 w-4" />}
             Limpar
           </Button>
+          {config.tracking && items.some((item) => item.status && item.status !== "aguardando") && (
+            <Button onClick={editor.resetStatus} size="sm" variant="outline" className="gap-1.5 bg-transparent">
+              <RotateCcw className="h-4 w-4" /> Reiniciar
+            </Button>
+          )}
           {onDeleteProgram && (
             <Button onClick={() => onDeleteProgram(program)} size="sm" variant="outline" className="gap-1.5 border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive bg-transparent">
               <Trash2 className="h-4 w-4" /> Excluir
@@ -514,11 +555,16 @@ function ProgramEditor({
         {sections.map(({ section, rows }, sIdx) =>
           rows.length === 0 && sIdx > 0 ? null : (
             <div key={section.key}>
-              <ColumnHeader label={section.label} theme={section.theme} canMove={config.canMove} mobileTitle={section.mobileTitle} />
+              <ColumnHeader
+                columns={config.tracking ? ["Status", "Horário", "Tempo", section.label, "Responsável", "Detalhes"] : ["Horário", "Tempo", section.label, "Responsável"]}
+                grid={config.tracking ? LAYOUT_TRACKING.row : LAYOUT_BASIC.row}
+                theme={section.theme}
+                mobileTitle={section.mobileTitle}
+              />
               <SectionRows
                 rows={rows}
                 theme={section.theme}
-                canMove={config.canMove}
+                tracking={!!config.tracking}
                 centeredResponsible={config.centeredResponsible}
                 editor={editor}
               />
@@ -547,6 +593,7 @@ function buildExportOptions(program: Program, config: TabConfig): ExportOptions 
     title: config.fixedTitle ?? program.title,
     subtitle: [config.showDate ? formatDate(program.program_date) : "", program.leader || ""],
     headerColor: config.headerColor,
+    showDetails: config.tracking,
     sections: config.sections.map((section) => ({
       label: section.label,
       columnColor: section.theme.columnColor,
@@ -557,16 +604,17 @@ function buildExportOptions(program: Program, config: TabConfig): ExportOptions 
   }
 }
 
-function ColumnHeader({ label, theme, canMove, mobileTitle }: { label: string; theme: SectionTheme; canMove: boolean; mobileTitle?: string }) {
+function ColumnHeader({ columns, grid, theme, mobileTitle }: { columns: string[]; grid: string; theme: SectionTheme; mobileTitle?: string }) {
   const cell = "px-2 py-2 text-left text-xs font-bold uppercase tracking-wider text-white"
   return (
     <>
-      <div className={cn("hidden", canMove ? GRID_MOVE : GRID_BASIC)} style={{ backgroundColor: theme.columnColor }}>
+      <div className={cn("hidden", grid)} style={{ backgroundColor: theme.columnColor }}>
         <div />
-        <div className={cell}>Horário</div>
-        <div className={cell}>Tempo</div>
-        <div className={cell}>{label}</div>
-        <div className={cell}>Responsável</div>
+        {columns.map((column) => (
+          <div key={column} className={cell}>
+            {column}
+          </div>
+        ))}
         <div />
       </div>
       {mobileTitle && (
@@ -582,21 +630,20 @@ function ColumnHeader({ label, theme, canMove, mobileTitle }: { label: string; t
 function SectionRows({
   rows,
   theme,
-  canMove,
+  tracking,
   centeredResponsible,
   editor,
 }: {
   rows: { item: ProgramItem; index: number }[]
   theme: SectionTheme
-  canMove: boolean
+  tracking: boolean
   centeredResponsible: boolean
   editor: ReturnType<typeof useProgramEditor>
 }) {
   const positions = rows.map((r) => r.index)
-  const reorder = (from: number, to: number) => void editor.reorderRow(positions, from, to)
   const { containerRef, activeId, handleProps } = useRowDrag(
     rows.map(({ item, index }) => item.id ?? `new-${index}`),
-    reorder,
+    (from, to) => void editor.reorderRow(positions, from, to),
   )
   // Linha nova ainda sendo salva: espera para não gravá-la duas vezes.
   const saving = rows.some(({ item }) => !item.id)
@@ -609,16 +656,14 @@ function SectionRows({
           item={item}
           theme={theme}
           striped={i % 2 === 0}
-          canMove={canMove}
-          isFirst={i === 0}
-          isLast={i === rows.length - 1}
+          tracking={tracking}
           centeredResponsible={centeredResponsible}
           dragging={activeId !== null && activeId === item.id}
           grip={rows.length > 1 ? <DragHandle {...(saving ? {} : handleProps(i))} disabled={saving} active={activeId !== null && activeId === item.id} accent={theme.accent} label={item.activity} /> : null}
           onSave={(field, value) => editor.saveCell(index, field, value)}
           onAddBelow={() => editor.addRowBelow(index)}
           onDelete={() => editor.deleteRow(index)}
-          onMove={(dir) => reorder(i, dir === "up" ? i - 1 : i + 1)}
+          onStatus={(status) => void editor.setStatus(index, status)}
         />
       ))}
     </div>
@@ -648,33 +693,32 @@ function ItemRow({
   item,
   theme,
   striped,
-  canMove,
-  isFirst,
-  isLast,
+  tracking,
   centeredResponsible,
   dragging,
   grip,
   onSave,
   onAddBelow,
   onDelete,
-  onMove,
+  onStatus,
 }: {
   item: ProgramItem
   theme: SectionTheme
   striped: boolean
-  canMove: boolean
-  isFirst: boolean
-  isLast: boolean
+  tracking: boolean
   centeredResponsible: boolean
   dragging: boolean
   grip: React.ReactNode
   onSave: (field: ItemField, value: string) => void
   onAddBelow: () => void
   onDelete: () => void
-  onMove: (direction: "up" | "down") => void
+  onStatus: (status: ItemStatus) => void
 }) {
   // Linha recém-criada ainda sem id: aguarda o servidor antes de permitir edição.
   const pending = !item.id
+  const layout = tracking ? LAYOUT_TRACKING : LAYOUT_BASIC
+  const status = item.status ?? "aguardando"
+  const running = tracking && status === "em_andamento"
   const timeCell = <EditableCell value={item.time} onSave={(v) => onSave("time", v)} placeholder="Horário" type="time" disabled={pending} />
   const durationCell = <EditableCell value={item.duration} onSave={(v) => onSave("duration", v)} placeholder="Tempo" type="duration" disabled={pending} />
 
@@ -683,10 +727,10 @@ function ItemRow({
       data-row
       data-dragging={dragging || undefined}
       className={cn(
-        "flex flex-col px-2 py-1.5 md:p-0 border-b relative group",
+        "flex flex-col px-2 py-1.5 border-b relative group",
         // Solta: levanta da lista, com sombra e contorno na cor da seção.
         dragging && "z-30 rounded-lg border-transparent shadow-[0_12px_28px_rgba(15,23,42,0.35)] ring-2",
-        canMove ? GRID_MOVE : GRID_BASIC,
+        layout.row,
         pending && "opacity-60",
       )}
       style={{
@@ -695,8 +739,11 @@ function ItemRow({
         "--tw-ring-color": theme.accent,
       } as React.CSSProperties}
     >
+      {/* Parte acontecendo agora: faixa na borda da linha. */}
+      {running && <span aria-hidden className="absolute inset-y-0 left-0 w-1 bg-green-600" />}
+
       {/* Desktop: arrastar / adicionar */}
-      <div className="hidden md:flex items-center justify-center">
+      <div className={cn(layout.wide, "items-center justify-center")}>
         {grip}
         <button type="button" onClick={onAddBelow} disabled={pending} className="p-1 rounded hover:bg-white/50 transition-colors" style={{ color: theme.accent }} title="Adicionar linha abaixo" aria-label="Adicionar linha abaixo">
           <Plus className="h-4 w-4" />
@@ -704,13 +751,18 @@ function ItemRow({
       </div>
 
       {/* Celular: horário/tempo à esquerda, atividade/responsável à direita, ações no menu ⋮ */}
-      <div className="flex md:hidden items-start gap-1.5">
+      <div className={cn(layout.narrow, "items-start gap-1.5")}>
         {grip && <div className="-ml-1.5 -mr-1 flex self-stretch">{grip}</div>}
         <div className="w-[68px] shrink-0 flex flex-col">
           <EditableCell variant="plain" value={item.time} onSave={(v) => onSave("time", v)} placeholder="Horário" type="time" disabled={pending} className="font-semibold text-[15px]" />
           <EditableCell variant="plain" value={item.duration} onSave={(v) => onSave("duration", v)} placeholder="Tempo" type="duration" disabled={pending} className="text-xs text-gray-600" />
         </div>
         <div className="flex-1 min-w-0 flex flex-col">
+          {tracking && (
+            <div className="px-1.5 pt-1 pb-0.5">
+              <StatusControl status={status} disabled={pending} onChange={onStatus} activity={item.activity} />
+            </div>
+          )}
           <EditableCell variant="plain" value={item.activity} onSave={(v) => onSave("activity", v)} placeholder="Atividade" disabled={pending} className="font-medium text-sm leading-snug" />
           <EditableCell
             variant="plain"
@@ -722,18 +774,35 @@ function ItemRow({
             className="text-[13px] text-gray-700"
             accent={theme.accent}
           />
+          {tracking && (
+            <EditableCell
+              variant="plain"
+              multiline
+              value={item.details ?? ""}
+              onSave={(v) => onSave("details", v)}
+              placeholder="Detalhes"
+              icon={<FileText className="h-3 w-3 shrink-0 opacity-60 self-start mt-1" />}
+              disabled={pending}
+              className="text-[13px] text-gray-700"
+            />
+          )}
         </div>
-        <RowMenu pending={pending} canMove={canMove} isFirst={isFirst} isLast={isLast} accent={theme.accent} onAddBelow={onAddBelow} onDelete={onDelete} onMove={onMove} />
+        <RowMenu pending={pending} accent={theme.accent} onAddBelow={onAddBelow} onDelete={onDelete} />
       </div>
 
-      <div className="hidden md:flex px-2 py-1 items-center">{timeCell}</div>
-      <div className="hidden md:flex px-2 py-1 items-center">{durationCell}</div>
+      {tracking && (
+        <div className={cn(layout.wide, "px-2 py-1 items-center")}>
+          <StatusControl status={status} disabled={pending} onChange={onStatus} activity={item.activity} />
+        </div>
+      )}
+      <div className={cn(layout.wide, tracking ? "px-1" : "px-2", "py-1 items-center")}>{timeCell}</div>
+      <div className={cn(layout.wide, tracking ? "px-1" : "px-2", "py-1 items-center")}>{durationCell}</div>
 
-      <div className="hidden md:flex px-2 py-1 items-center min-w-0">
+      <div className={cn(layout.wide, "px-2 py-1 items-center min-w-0")}>
         <EditableCell value={item.activity} onSave={(v) => onSave("activity", v)} placeholder="Atividade" disabled={pending} />
       </div>
 
-      <div className="hidden md:flex px-2 py-1 items-center min-w-0">
+      <div className={cn(layout.wide, "px-2 py-1 items-center min-w-0")}>
         <EditableCell
           value={item.responsible}
           onSave={(v) => onSave("responsible", v)}
@@ -744,18 +813,14 @@ function ItemRow({
         />
       </div>
 
-      {/* Desktop: mover / excluir */}
-      <div className="hidden md:flex items-center justify-center gap-0.5">
-        {canMove && (
-          <>
-            <button type="button" onClick={() => onMove("up")} disabled={pending || isFirst} className="p-0.5 rounded hover:bg-white/60 disabled:opacity-30 disabled:cursor-not-allowed" aria-label="Mover para cima">
-              <ChevronUp className="h-3.5 w-3.5 text-gray-600" />
-            </button>
-            <button type="button" onClick={() => onMove("down")} disabled={pending || isLast} className="p-0.5 rounded hover:bg-white/60 disabled:opacity-30 disabled:cursor-not-allowed" aria-label="Mover para baixo">
-              <ChevronDown className="h-3.5 w-3.5 text-gray-600" />
-            </button>
-          </>
-        )}
+      {tracking && (
+        <div className={cn(layout.wide, "px-2 py-1 items-center min-w-0")}>
+          <EditableCell multiline value={item.details ?? ""} onSave={(v) => onSave("details", v)} placeholder="Detalhes" disabled={pending} />
+        </div>
+      )}
+
+      {/* Desktop: excluir */}
+      <div className={cn(layout.wide, "items-center justify-center")}>
         <button type="button" onClick={onDelete} disabled={pending} className="p-1 rounded hover:bg-white/50 text-destructive/70 hover:text-destructive transition-colors md:opacity-0 md:group-hover:opacity-100 focus:opacity-100" title="Excluir linha" aria-label="Excluir linha">
           <Trash2 className="h-4 w-4" />
         </button>
@@ -764,25 +829,63 @@ function ItemRow({
   )
 }
 
-/** Menu de ações da linha no celular (adicionar, mover, excluir). */
+const STATUS_LABELS: Record<ItemStatus, string> = {
+  aguardando: "Aguardando início",
+  em_andamento: "Em andamento",
+  finalizado: "Finalizado",
+}
+
+/** Status da parte: um toque em "Aguardando" inicia; nos outros, abre as opções. */
+function StatusControl({ status, activity, disabled, onChange }: { status: ItemStatus; activity: string; disabled: boolean; onChange: (status: ItemStatus) => void }) {
+  const cls = "h-8 px-2.5 rounded-full border text-xs font-semibold whitespace-nowrap inline-flex items-center gap-1.5 transition-colors disabled:opacity-50"
+  const suffix = activity ? `: ${activity}` : ""
+
+  if (status === "aguardando") {
+    return (
+      <button type="button" disabled={disabled} onClick={() => onChange("em_andamento")} title="Iniciar" aria-label={`${STATUS_LABELS.aguardando}. Iniciar${suffix}`} className={cn(cls, "border-gray-400/60 bg-white/70 text-gray-700 hover:bg-white active:bg-white")}>
+        <Play className="h-3 w-3 fill-current" /> {STATUS_LABELS.aguardando}
+      </button>
+    )
+  }
+
+  const running = status === "em_andamento"
+  return (
+    <DropdownMenu modal={false}>
+      <DropdownMenuTrigger asChild>
+        <button type="button" disabled={disabled} aria-label={`${STATUS_LABELS[status]}. Mudar status${suffix}`} className={cn(cls, running ? "border-green-700 bg-green-700 text-white" : "border-transparent bg-gray-500/15 text-gray-600")}>
+          {running ? <span className="h-2 w-2 rounded-full bg-white motion-safe:animate-pulse" /> : <Check className="h-3.5 w-3.5" />}
+          {STATUS_LABELS[status]}
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="w-56">
+        {running ? (
+          <DropdownMenuItem onSelect={() => onChange("finalizado")} className="gap-2 py-2.5">
+            <Check className="h-4 w-4" /> Finalizar
+          </DropdownMenuItem>
+        ) : (
+          <DropdownMenuItem onSelect={() => onChange("em_andamento")} className="gap-2 py-2.5">
+            <Play className="h-4 w-4" /> Voltar para em andamento
+          </DropdownMenuItem>
+        )}
+        <DropdownMenuItem onSelect={() => onChange("aguardando")} className="gap-2 py-2.5">
+          <Clock className="h-4 w-4" /> Voltar para aguardando
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+/** Menu de ações da linha no celular (adicionar, excluir). */
 function RowMenu({
   pending,
-  canMove,
-  isFirst,
-  isLast,
   accent,
   onAddBelow,
   onDelete,
-  onMove,
 }: {
   pending: boolean
-  canMove: boolean
-  isFirst: boolean
-  isLast: boolean
   accent: string
   onAddBelow: () => void
   onDelete: () => void
-  onMove: (direction: "up" | "down") => void
 }) {
   return (
     <DropdownMenu modal={false}>
@@ -795,16 +898,6 @@ function RowMenu({
         <DropdownMenuItem onSelect={onAddBelow} className="gap-2 py-2.5">
           <Plus className="h-4 w-4" style={{ color: accent }} /> Adicionar linha abaixo
         </DropdownMenuItem>
-        {canMove && (
-          <>
-            <DropdownMenuItem onSelect={() => onMove("up")} disabled={isFirst} className="gap-2 py-2.5">
-              <ChevronUp className="h-4 w-4" /> Mover para cima
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => onMove("down")} disabled={isLast} className="gap-2 py-2.5">
-              <ChevronDown className="h-4 w-4" /> Mover para baixo
-            </DropdownMenuItem>
-          </>
-        )}
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={onDelete} className="gap-2 py-2.5 text-destructive focus:text-destructive">
           <Trash2 className="h-4 w-4" /> Excluir linha
@@ -933,12 +1026,12 @@ function CreateSpecialProgram({ config, onCancel, onCreated }: { config: TabConf
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ title: title.trim(), program_date: date, leader, program_type: "especial", items: withSortOrder(items) }),
       })
-      if (!res.ok) throw new Error()
+      if (!res.ok) throw new Error((await res.json().catch(() => null))?.userMessage)
       const data = await res.json()
       toast.success("Programa criado!")
       onCreated(data.id)
-    } catch {
-      toast.error("Erro ao criar programa")
+    } catch (err) {
+      toast.error((err as Error).message || "Erro ao criar programa")
     }
     setSaving(false)
   }
@@ -968,7 +1061,7 @@ function CreateSpecialProgram({ config, onCancel, onCreated }: { config: TabConf
           {date ? ` - ${formatDate(date)}` : ""}
           {leader ? ` - ${leader}` : ""}
         </div>
-        <ColumnHeader label="Atividade" theme={theme} canMove={false} />
+        <ColumnHeader columns={["Horário", "Tempo", "Atividade", "Responsável", "Detalhes"]} grid={GRID_CREATE} theme={theme} />
         {items.map((item, idx) => {
           const time = <input type="text" inputMode="numeric" value={item.time} onChange={(e) => change(idx, "time", e.target.value)} onBlur={() => finalize(idx, "time")} placeholder="19:00" className={inputCls} aria-label="Horário" />
           const duration = (
@@ -983,13 +1076,13 @@ function CreateSpecialProgram({ config, onCancel, onCreated }: { config: TabConf
             </button>
           )
           return (
-            <div key={idx} className={cn("flex flex-col gap-2 p-3 md:p-0 md:gap-0 border-b", GRID_BASIC)} style={{ backgroundColor: theme.rowColors[idx % 2], borderColor: theme.borderColor }}>
-              <div className="hidden md:flex items-center justify-center">
+            <div key={idx} className={cn("flex flex-col gap-2 p-3 border-b", GRID_CREATE)} style={{ backgroundColor: theme.rowColors[idx % 2], borderColor: theme.borderColor }}>
+              <div className="hidden lg:flex items-center justify-center">
                 <button type="button" onClick={() => addBelow(idx)} className="p-1 rounded hover:bg-white/50" style={{ color: theme.accent }} aria-label="Adicionar linha abaixo">
                   <Plus className="h-4 w-4" />
                 </button>
               </div>
-              <div className="flex items-center justify-between md:hidden">
+              <div className="flex items-center justify-between lg:hidden">
                 <div className="flex gap-2 items-center flex-1 pr-2">
                   <div className="w-20">{time}</div>
                   <div className="w-20">{duration}</div>
@@ -1001,15 +1094,18 @@ function CreateSpecialProgram({ config, onCancel, onCreated }: { config: TabConf
                   {remove}
                 </div>
               </div>
-              <div className="hidden md:flex px-2 py-1 items-center">{time}</div>
-              <div className="hidden md:flex px-2 py-1 items-center">{duration}</div>
-              <div className="md:px-2 py-1 flex items-center">
+              <div className="hidden lg:flex px-2 py-1 items-center">{time}</div>
+              <div className="hidden lg:flex px-2 py-1 items-center">{duration}</div>
+              <div className="lg:px-2 lg:py-1 flex items-center">
                 <input type="text" value={item.activity} onChange={(e) => change(idx, "activity", e.target.value)} placeholder="Atividade" className={inputCls} />
               </div>
-              <div className="md:px-2 py-1 flex items-center">
+              <div className="lg:px-2 lg:py-1 flex items-center">
                 <input type="text" value={item.responsible} onChange={(e) => change(idx, "responsible", e.target.value)} placeholder="Responsável" className={inputCls} />
               </div>
-              <div className="hidden md:flex items-center justify-center">{remove}</div>
+              <div className="lg:px-2 lg:py-1 flex items-center">
+                <textarea rows={1} value={item.details ?? ""} onChange={(e) => change(idx, "details", e.target.value)} placeholder="Detalhes" className={cn(inputCls, "resize-y [field-sizing:content]")} />
+              </div>
+              <div className="hidden lg:flex items-center justify-center">{remove}</div>
             </div>
           )
         })}
@@ -1157,6 +1253,7 @@ function EditableCell({
   variant = "boxed",
   className,
   icon,
+  multiline,
 }: {
   value: string
   onSave: (v: string) => void
@@ -1169,6 +1266,8 @@ function EditableCell({
   variant?: "boxed" | "plain"
   className?: string
   icon?: React.ReactNode
+  /** Texto livre em várias linhas: Enter quebra a linha e o campo salva ao sair. */
+  multiline?: boolean
 }) {
   const [localValue, setLocalValue] = useState(value)
   const [editing, setEditing] = useState(false)
@@ -1216,7 +1315,7 @@ function EditableCell({
         {displayValue ? (
           <>
             {icon}
-            <span className="break-words min-w-0">{displayValue}</span>
+            <span className={cn("break-words min-w-0", multiline && "whitespace-pre-line")}>{displayValue}</span>
           </>
         ) : (
           <span className="italic flex items-center gap-1 opacity-70" style={accent ? { color: accent } : { color: "#9ca3af" }}>
@@ -1240,7 +1339,7 @@ function EditableCell({
       >
         {displayValue ? (
           <span className="flex items-center gap-1 min-w-0">
-            <span className="break-words">{displayValue}</span>
+            <span className={cn("break-words min-w-0", multiline && "whitespace-pre-line")}>{displayValue}</span>
             <Pencil className="h-3 w-3 opacity-40 shrink-0" />
           </span>
         ) : (
@@ -1250,6 +1349,23 @@ function EditableCell({
           </span>
         )}
       </button>
+    )
+  }
+
+  if (multiline) {
+    return (
+      <textarea
+        value={localValue}
+        rows={3}
+        onChange={(e) => setLocalValue(e.target.value)}
+        onBlur={() => finish(true)}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") finish(false)
+        }}
+        placeholder={placeholder}
+        className="w-full text-xs md:text-sm py-1.5 px-2 rounded border border-gray-400 bg-white outline-none focus:ring-1 focus:ring-blue-400 text-gray-800 resize-y [field-sizing:content] min-h-[4.5rem]"
+        autoFocus
+      />
     )
   }
 

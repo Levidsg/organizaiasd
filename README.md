@@ -19,6 +19,8 @@ em todos os aparelhos e os avisos de comissão chegam como notificação.
 **Programa do Culto** (`/programa`)
 - Abas **Sábado** (Culto Divino e Escola Sabatina), **Domingo**, **Quarta** e **Especiais**.
 - Todos os campos são editados direto na tabela; cada campo salva sozinho.
+- **Especiais** têm também **Status** e **Detalhes** (texto livre). Tocar em "Aguardando início"
+  inicia a parte, e a que estava em andamento vira "Finalizado" sozinha.
 - **Horários automáticos:** preencha o primeiro horário e a duração de cada parte,
   e os horários seguintes são calculados (11:00 + 5 min → 11:05 …).
 - **Ordem das partes:** segure a alça (⠿) da linha e arraste. A duração acompanha a atividade
@@ -117,6 +119,7 @@ Os scripts ficam em `scripts/` e são rodados no **SQL Editor** do Supabase, nes
 3. `002_history_table.sql` — tabela `program_history` (histórico de alterações)
 4. `003_push_subscriptions.sql` — tabela `push_subscriptions` (aparelhos com notificação ativa)
 5. `004_event_location.sql` — coluna `events.event_location` (local do evento)
+6. `005_special_program_status_details.sql` — colunas `program_items.status` e `details` (programas especiais)
 
 > **Atenção ao montar um banco novo:** o código usa colunas que esses scripts ainda não
 > criam — `events.event_time`, `events.is_comissao`, `departments.director` e

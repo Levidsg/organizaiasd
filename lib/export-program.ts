@@ -21,6 +21,8 @@ export interface ExportOptions {
   subtitle: string[] // ex.: [data, dirigente]
   headerColor: string
   sections: ExportSection[]
+  /** Coluna "Detalhes" (programas especiais); só sai na imagem se algum estiver preenchido. */
+  showDetails?: boolean
 }
 
 const WIDTH = 1000
@@ -32,6 +34,9 @@ const ROW_PAD_Y = 13
 const COL_TIME = 104
 const COL_DURATION = 104
 const COL_RESPONSIBLE = 290
+// Com a coluna Detalhes, Responsável fica mais estreita.
+const COL_RESPONSIBLE_NARROW = 200
+const COL_DETAILS = 285
 const TEXT_COLOR = "#1f2937"
 
 function fontFamily() {
@@ -76,9 +81,11 @@ interface Layout {
   align: CanvasTextAlign
 }
 
-function columns(): { time: Layout; duration: Layout; activity: Layout; responsible: Layout } {
+function columns(withDetails: boolean): { time: Layout; duration: Layout; activity: Layout; responsible: Layout; details: Layout } {
   const inner = WIDTH - PAD_X * 2
-  const activityW = inner - COL_TIME - COL_DURATION - COL_RESPONSIBLE
+  const responsibleW = withDetails ? COL_RESPONSIBLE_NARROW : COL_RESPONSIBLE
+  const detailsW = withDetails ? COL_DETAILS : 0
+  const activityW = inner - COL_TIME - COL_DURATION - responsibleW - detailsW
   let x = PAD_X
   const time = { x, w: COL_TIME, align: "left" as const }
   x += COL_TIME
@@ -86,8 +93,10 @@ function columns(): { time: Layout; duration: Layout; activity: Layout; responsi
   x += COL_DURATION
   const activity = { x, w: activityW, align: "left" as const }
   x += activityW
-  const responsible = { x, w: COL_RESPONSIBLE, align: "center" as const }
-  return { time, duration, activity, responsible }
+  const responsible = { x, w: responsibleW, align: "center" as const }
+  x += responsibleW
+  const details = { x, w: detailsW, align: "left" as const }
+  return { time, duration, activity, responsible, details }
 }
 
 const CELL_PAD = 10
@@ -98,7 +107,8 @@ export async function renderProgramImage(opts: ExportOptions): Promise<Blob> {
   const family = fontFamily()
   const measureCanvas = document.createElement("canvas")
   const m = measureCanvas.getContext("2d")!
-  const cols = columns()
+  const withDetails = !!opts.showDetails && opts.sections.some((s) => s.items.some((i) => i.details?.trim()))
+  const cols = columns(withDetails)
 
   const fontTitle = `700 34px ${family}`
   const fontSubtitle = `600 25px ${family}`
@@ -121,8 +131,11 @@ export async function renderProgramImage(opts: ExportOptions): Promise<Blob> {
     rows: section.items.map((item) => {
       const activity = wrapText(m, item.activity || "", cols.activity.w - CELL_PAD * 2)
       const responsible = wrapText(m, item.responsible || "", cols.responsible.w - CELL_PAD * 2)
-      const lines = Math.max(activity.length, responsible.length, 1)
-      return { item, activity, responsible, height: lines * LINE_HEIGHT + ROW_PAD_Y * 2 }
+      const details = withDetails
+        ? (item.details || "").trim().split("\n").flatMap((line) => wrapText(m, line, cols.details.w - CELL_PAD * 2))
+        : []
+      const lines = Math.max(activity.length, responsible.length, details.length, 1)
+      return { item, activity, responsible, details, height: lines * LINE_HEIGHT + ROW_PAD_Y * 2 }
     }),
   }))
 
@@ -184,6 +197,7 @@ export async function renderProgramImage(opts: ExportOptions): Promise<Blob> {
     drawText("TEMPO", cols.duration, headerY)
     drawText(section.label.toUpperCase(), cols.activity, headerY)
     drawText("RESPONSÁVEL", cols.responsible, headerY)
+    if (withDetails) drawText("DETALHES", cols.details, headerY)
     y += COL_HEADER_H
 
     rows.forEach((row, index) => {
@@ -206,6 +220,10 @@ export async function renderProgramImage(opts: ExportOptions): Promise<Blob> {
       const respTop = centerY - ((row.responsible.length - 1) * LINE_HEIGHT) / 2
       ctx.font = fontCellStrong
       row.responsible.forEach((line, i) => drawText(line, cols.responsible, respTop + i * LINE_HEIGHT))
+
+      const detailsTop = centerY - ((row.details.length - 1) * LINE_HEIGHT) / 2
+      ctx.font = fontCell
+      row.details.forEach((line, i) => drawText(line, cols.details, detailsTop + i * LINE_HEIGHT))
 
       y += row.height
     })
