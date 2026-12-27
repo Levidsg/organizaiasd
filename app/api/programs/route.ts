@@ -1,11 +1,13 @@
 import { createClient } from "@/lib/supabase/server"
 import { NextResponse } from "next/server"
+import { missingColumnsMessage } from "@/lib/program-utils"
 
 const PROGRAM_WITH_ITEMS = "*, program_items(*)"
 
 function fail(context: string, message: string, status = 500) {
   console.error(`[programs] ${context}:`, message)
-  return NextResponse.json({ error: message }, { status })
+  const userMessage = missingColumnsMessage(message)
+  return NextResponse.json({ error: userMessage ?? message, ...(userMessage && { userMessage }) }, { status })
 }
 
 export async function GET(request: Request) {
@@ -57,6 +59,7 @@ export async function POST(request: Request) {
     if (programError) return fail("POST program", programError.message)
 
     if (Array.isArray(body.items) && body.items.length > 0) {
+      const hasDetails = body.items.some((item: Record<string, unknown>) => item.details)
       const items = body.items.map((item: Record<string, unknown>, index: number) => ({
         program_id: program.id,
         section: item.section || "Culto Divino",
@@ -65,10 +68,15 @@ export async function POST(request: Request) {
         activity: item.activity || "",
         responsible: item.responsible || "",
         sort_order: index,
+        ...(hasDetails && { details: item.details || "" }),
       }))
 
       const { error: itemsError } = await supabase.from("program_items").insert(items)
-      if (itemsError) return fail("POST items", itemsError.message)
+      if (itemsError) {
+        // Não deixa um programa vazio para trás.
+        await supabase.from("programs").delete().eq("id", program.id)
+        return fail("POST items", itemsError.message)
+      }
     }
 
     const { data } = await supabase
