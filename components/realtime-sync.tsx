@@ -2,7 +2,7 @@
 
 import { useEffect } from "react"
 import { mutate } from "swr"
-import { disposeSyncChannel, getSyncChannel, setSyncConnected, SYNC_EVENT, type SyncMessage, type SyncScope } from "@/lib/realtime"
+import { checkSyncConnection, disposeSyncChannel, getSyncChannel, isOwnMessage, SYNC_EVENT, type SyncMessage, type SyncScope } from "@/lib/realtime"
 
 const SCOPE_KEYS: Record<SyncScope, string[]> = {
   programs: ["/api/programs"],
@@ -20,6 +20,7 @@ const FALLBACK_POLL_MS = 20_000
 /**
  * Mantém os dados atualizados entre dispositivos.
  * - Conectado ao Realtime: recarrega assim que alguém salva algo.
+ * - Ao voltar do segundo plano: recarrega tudo e confere se a conexão não caiu.
  * - Sem Realtime (rede bloqueada, etc.): recarrega a cada 20s enquanto a aba está visível.
  */
 export function RealtimeSync() {
@@ -49,18 +50,16 @@ export function RealtimeSync() {
       .on("broadcast", { event: SYNC_EVENT }, ({ payload }) => {
         const msg = payload as SyncMessage
         const keys = SCOPE_KEYS[msg?.scope]
-        if (keys) revalidate(keys)
+        if (keys && !isOwnMessage(msg)) revalidate(keys)
       })
       .subscribe((status) => {
         if (disposed) return
         if (status === "SUBSCRIBED") {
-          setSyncConnected(true)
           stopPolling()
           // Ao reconectar, busca o que pode ter mudado enquanto estava offline.
           if (wasConnected) revalidate(ALL_KEYS)
           wasConnected = true
         } else {
-          setSyncConnected(false)
           startPolling()
         }
       })
@@ -68,8 +67,16 @@ export function RealtimeSync() {
     // Até conectar, mantém o polling como rede de segurança.
     startPolling()
 
+    const onVisible = () => {
+      if (document.visibilityState !== "visible") return
+      revalidate(ALL_KEYS)
+      checkSyncConnection()
+    }
+    document.addEventListener("visibilitychange", onVisible)
+
     return () => {
       disposed = true
+      document.removeEventListener("visibilitychange", onVisible)
       stopPolling()
       disposeSyncChannel()
     }

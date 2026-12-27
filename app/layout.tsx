@@ -16,7 +16,13 @@ export const metadata: Metadata = {
   description: "Sistema de agenda e programação de cultos da igreja",
   applicationName: "OrganizaIASD",
   appleWebApp: { capable: true, title: "OrganizaIASD", statusBarStyle: "default" },
-  icons: { apple: "/icons/apple-touch-icon.png" },
+  icons: {
+    icon: [
+      { url: "/favicon.ico", sizes: "16x16 32x32 48x48" },
+      { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
+    ],
+    apple: "/icons/apple-touch-icon.png",
+  },
   // iOS antigo ainda lê esta tag para abrir em tela cheia pela Tela de Início.
   other: { "apple-mobile-web-app-capable": "yes" },
 }

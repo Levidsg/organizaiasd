@@ -36,9 +36,8 @@ em todos os aparelhos e os avisos de comissão chegam como notificação.
 - **Tempo real:** o que alguém salva aparece nos outros aparelhos sem recarregar a página.
 - **Notificações de comissão:** lembretes às 7h, 7 dias antes e 1 dia antes, com data,
   horário e local. Chegam mesmo com o app fechado, e o toque abre os detalhes na agenda.
-  Agendar não avisa ninguém na hora, a não ser que a comissão seja de última hora
-  (hoje, ou amanhã com o lembrete das 7h já enviado). Nesse mesmo prazo, mudar, remarcar
-  ou apagar a comissão também avisa.
+  Comissão marcada para os próximos 7 dias também avisa na hora ("daqui a 3 dias"), e
+  mudar, remarcar ou apagar uma delas avisa de novo. Agendar mais longe não avisa na hora.
 - **App instalável (PWA):** convite para adicionar à tela de início no iPhone e no Android.
 - **Identificação simples:** a pessoa informa nome e telefone ao entrar (fica salvo no
   aparelho por 24h); o nome é usado no histórico de alterações.

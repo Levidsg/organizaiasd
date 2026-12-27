@@ -405,7 +405,7 @@ export function AgendaView() {
                           <span className={cn("font-semibold text-sm", form.is_comissao ? "text-red-600 dark:text-red-400" : "text-foreground")}>
                             É uma comissão
                           </span>
-                          <span className="text-xs text-muted-foreground">Destaque em vermelho e aviso 7 dias e 1 dia antes</span>
+                          <span className="text-xs text-muted-foreground">Aviso 7 dias e 1 dia antes. Se faltar menos, avisa na hora</span>
                         </span>
                         <span className={cn("relative h-6 w-11 shrink-0 rounded-full transition-colors", form.is_comissao ? "bg-red-500" : "bg-muted-foreground/30")}>
                           <span className={cn("absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all", form.is_comissao ? "left-[22px]" : "left-0.5")} />
