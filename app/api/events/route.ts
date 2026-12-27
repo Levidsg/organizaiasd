@@ -1,21 +1,21 @@
 import { createClient } from "@/lib/supabase/server"
 import { NextResponse } from "next/server"
 import { nowInBrazil, sendPushToAll } from "@/lib/push-server"
-import { calledOffNotice, eventUrl, lastMinuteNotice, type SavedEvent } from "@/lib/comissao"
+import { calledOffNotice, eventUrl, soonNotice, type SavedEvent } from "@/lib/comissao"
 
 /**
- * Avisa na hora só o que é de última hora (hoje/amanhã), porque o lembrete das 7h já
- * passou: comissão nova, alterada, cancelada (`next` null) ou remarcada.
+ * Avisa na hora as comissões dos próximos 7 dias: nova, alterada, cancelada
+ * (`next` null) ou remarcada. As mais distantes ficam para os lembretes diários.
  * Espera o envio terminar (função serverless) e nunca falha o salvamento.
  */
-async function notifyLastMinute(next: SavedEvent | null, previous: SavedEvent | null) {
+async function notifySoon(next: SavedEvent | null, previous: SavedEvent | null) {
   try {
     const now = nowInBrazil()
-    const notice = (next && lastMinuteNotice(next, now, previous)) || (previous && calledOffNotice(previous, next, now))
+    const notice = (next && soonNotice(next, now, previous)) || (previous && calledOffNotice(previous, next, now))
     const id = (next || previous)?.id
     if (notice && id) await sendPushToAll({ ...notice, tag: `comissao-${id}`, url: next ? eventUrl(id) : "/" })
   } catch (err) {
-    console.error("[push] erro ao avisar comissão de última hora:", err)
+    console.error("[push] erro ao avisar comissão próxima:", err)
   }
 }
 
@@ -114,7 +114,7 @@ export async function POST(request: Request) {
       console.error("[api] POST events error:", error.message, error.code, error.details, error.hint)
       return saveError(error)
     }
-    await notifyLastMinute(data, null)
+    await notifySoon(data, null)
     return NextResponse.json(data)
   } catch (err) {
     console.error("[api] POST events exception:", err)
@@ -164,7 +164,7 @@ export async function PUT(request: Request) {
       console.error("[api] PUT events error:", error.message, error.code)
       return saveError(error)
     }
-    await notifyLastMinute(data, previous)
+    await notifySoon(data, previous)
     return NextResponse.json(data)
   } catch (err) {
     console.error("[api] PUT events exception:", err)
@@ -180,7 +180,7 @@ export async function DELETE(request: Request) {
 
     if (!id) return NextResponse.json({ error: "ID is required" }, { status: 400 })
 
-    // Guarda antes de apagar, para avisar se era uma comissão de hoje ou amanhã.
+    // Guarda antes de apagar, para avisar se era uma comissão dos próximos 7 dias.
     const { data: previous } = await supabase.from("events").select("*").eq("id", id).maybeSingle()
 
     const { error } = await supabase.from("events").delete().eq("id", id)
@@ -189,7 +189,7 @@ export async function DELETE(request: Request) {
       console.error("[api] DELETE events error:", error.message, error.code)
       return NextResponse.json({ error: error.message }, { status: 500 })
     }
-    await notifyLastMinute(null, previous)
+    await notifySoon(null, previous)
     return NextResponse.json({ success: true })
   } catch (err) {
     console.error("[api] DELETE events exception:", err)

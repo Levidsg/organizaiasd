@@ -73,25 +73,42 @@ export interface Now {
   time: string
 }
 
-/**
- * "hoje" / "amanhã" se a comissão está em cima da hora, ou null. Amanhã só conta depois
- * das 7h, quando o lembrete da véspera já saiu; hoje só conta enquanto não passou da hora.
- */
-function closeDay(event: SavedEvent, now: Now) {
+/** Comissão até este número de dias à frente avisa na hora quando é criada ou muda. */
+const NOTICE_DAYS = 7
+
+/** Dias até a comissão (0 = hoje), ou null se não é comissão, já passou ou está longe. */
+function daysUntil(event: SavedEvent, now: Now) {
   if (!event.is_comissao) return null
-  if (event.event_date === now.date) return event.event_time && event.event_time.slice(0, 5) < now.time ? null : "hoje"
-  if (event.event_date === addDays(now.date, 1)) return Number(now.time.slice(0, 2)) < REMINDER_HOUR ? null : "amanhã"
+  for (let days = 0; days <= NOTICE_DAYS; days++) {
+    if (addDays(now.date, days) !== event.event_date) continue
+    return days === 0 && event.event_time && event.event_time.slice(0, 5) < now.time ? null : days
+  }
   return null
 }
 
+/** Antes das 7h, o lembrete deste mesmo dia ainda vai sair (com os dados já atualizados). */
+function reminderStillComing(days: number, now: Now) {
+  return (REMINDER_DAYS as readonly number[]).includes(days) && Number(now.time.slice(0, 2)) < REMINDER_HOUR
+}
+
+/** "hoje" / "amanhã" / "daqui a 3 dias" */
+function whenLabel(days: number) {
+  return days === 0 ? "hoje" : days === 1 ? "amanhã" : `daqui a ${days} dias`
+}
+
+/** "de hoje" / "de amanhã" / "de 30/12" */
+function dayLabel(days: number, iso: string) {
+  return days <= 1 ? `de ${whenLabel(days)}` : `de ${iso.slice(8, 10)}/${iso.slice(5, 7)}`
+}
+
 /**
- * Aviso imediato para comissão de última hora: hoje, ou amanhã quando o lembrete
- * das 7h da véspera já passou. Nos outros casos devolve null (o lembrete diário cuida).
+ * Aviso imediato para comissão dos próximos 7 dias, criada ou alterada. Mais longe que
+ * isso devolve null (os lembretes diários cuidam).
  * `previous` é o evento antes da edição: só avisa se mudou algo que importa.
  */
-export function lastMinuteNotice(event: SavedEvent, now: Now, previous?: SavedEvent | null) {
-  const day = closeDay(event, now)
-  if (!day) return null
+export function soonNotice(event: SavedEvent, now: Now, previous?: SavedEvent | null) {
+  const days = daysUntil(event, now)
+  if (days === null || reminderStillComing(days, now)) return null
 
   const time = event.event_time ? event.event_time.slice(0, 5) : null
   const place = event.event_location?.trim() || null
@@ -106,31 +123,36 @@ export function lastMinuteNotice(event: SavedEvent, now: Now, previous?: SavedEv
 
   const name = event.activity.trim()
   const lead = name && name.toLowerCase() !== "comissão" ? `${name}\n` : ""
+  const when = whenLabel(days)
+  const intro = when[0].toUpperCase() + when.slice(1) + (days > 1 ? `, ${formatLongDate(event.event_date)},` : "")
   return {
-    title: wasComissao ? `⚠️ Mudança na comissão de ${day}` : `⚠️ Comissão ${day}`,
-    body: `${lead}${day === "hoje" ? "Hoje" : "Amanhã"} tem comissão${time ? `, às ${time}` : " (horário a definir)"}.\n📍 ${place || "Local a definir"}`,
+    title: wasComissao ? `⚠️ Mudança na comissão ${dayLabel(days, event.event_date)}` : `⚠️ Comissão ${when}`,
+    body: `${lead}${intro} tem comissão${time ? `, às ${time}` : " (horário a definir)"}.\n📍 ${place || "Local a definir"}`,
   }
 }
 
 /**
- * Aviso de que uma comissão de hoje/amanhã não vai mais acontecer nesse dia: foi
- * apagada (`next` null), deixou de ser comissão ou foi adiada. Fora isso, null.
+ * Aviso de que uma comissão dos próximos 7 dias não vai mais acontecer nesse dia: foi
+ * apagada (`next` null), deixou de ser comissão ou mudou de data. Fora isso, null.
  */
 export function calledOffNotice(previous: SavedEvent, next: SavedEvent | null, now: Now) {
-  const day = closeDay(previous, now)
-  if (!day) return null
+  const days = daysUntil(previous, now)
+  // Daqui a 7 dias e antes das 7h: ninguém foi avisado ainda.
+  if (days === null || (days === NOTICE_DAYS && reminderStillComing(days, now))) return null
 
   const name = previous.activity.trim()
   const lead = name && name.toLowerCase() !== "comissão" ? `${name}\n` : ""
+  const label = dayLabel(days, previous.event_date)
+  const was = `A comissão que seria ${days <= 1 ? whenLabel(days) : `${formatLongDate(previous.event_date)},`}`
   if (!next?.is_comissao) {
-    return { title: `❌ Comissão de ${day} cancelada`, body: `${lead}A comissão que seria ${day} foi cancelada.` }
+    return { title: `❌ Comissão ${label} cancelada`, body: `${lead}${was} foi cancelada.` }
   }
-  // Mesmo dia = não foi adiada; data passada = correção de registro.
+  // Mesmo dia = não mudou de data; data passada = correção de registro.
   if (next.event_date === previous.event_date || next.event_date < now.date) return null
 
   const time = next.event_time ? next.event_time.slice(0, 5) : null
   return {
-    title: `📅 Comissão de ${day} remarcada`,
-    body: `${lead}A comissão que seria ${day} mudou para ${formatLongDate(next.event_date)}.\n🕐 ${time || "Horário a definir"}\n📍 ${next.event_location?.trim() || "Local a definir"}`,
+    title: `📅 Comissão ${label} remarcada`,
+    body: `${lead}${was} mudou para ${formatLongDate(next.event_date)}.\n🕐 ${time || "Horário a definir"}\n📍 ${next.event_location?.trim() || "Local a definir"}`,
   }
 }
