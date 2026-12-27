@@ -88,6 +88,19 @@
   body {
     @apply bg-background text-foreground;
   }
+  /* iPhone: o campo nativo de data/hora ignora a largura e a altura e centraliza o texto. */
+  input[type="date"],
+  input[type="time"] {
+    -webkit-appearance: none;
+    appearance: none;
+    min-width: 0;
+    max-width: 100%;
+  }
+  input::-webkit-date-and-time-value {
+    margin: 0;
+    min-height: 1.5em;
+    text-align: left;
+  }
 }
 
 /* ══════════ Animação de abertura (components/splash-screen.tsx) ══════════ */

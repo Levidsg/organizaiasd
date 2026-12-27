@@ -14,13 +14,15 @@ export type SyncScope = "programs" | "events" | "departments"
 export interface SyncMessage {
   scope: SyncScope
   id?: string
+  from?: string
 }
 
 const CHANNEL = "organizaiasd-sync"
 const EVENT = "changed"
+/** Identifica esta aba, para ignorar os próprios avisos. */
+const DEVICE = Math.random().toString(36).slice(2)
 
 let channel: RealtimeChannel | null = null
-let connected = false
 
 export function getSyncChannel(): RealtimeChannel | null {
   if (channel) return channel
@@ -37,23 +39,38 @@ export function disposeSyncChannel() {
   if (!channel) return
   const ch = channel
   channel = null
-  connected = false
   createClient().removeChannel(ch).catch(() => {})
 }
 
-export function setSyncConnected(value: boolean) {
-  connected = value
-}
-
-export function isSyncConnected() {
-  return connected
-}
-
-/** Avisa os outros dispositivos que algo mudou. Nunca lança erro. */
+/**
+ * Avisa os outros dispositivos que algo mudou. Nunca lança erro.
+ * Vai por HTTP, e não pelo WebSocket: quando o celular volta do segundo plano a
+ * conexão está caída (às vezes sem o navegador saber) e o aviso se perderia.
+ */
 export function notifyChange(scope: SyncScope, id?: string) {
   const ch = getSyncChannel()
-  if (!ch || !connected) return
-  ch.send({ type: "broadcast", event: EVENT, payload: { scope, id } satisfies SyncMessage }).catch(() => {})
+  if (!ch) return
+  const payload: SyncMessage = { scope, id, from: DEVICE }
+  ch.httpSend(EVENT, payload).catch(() => ch.send({ type: "broadcast", event: EVENT, payload }).catch(() => {}))
+}
+
+/** Aviso que este próprio aparelho mandou (por HTTP ele também volta para quem enviou). */
+export function isOwnMessage(msg: SyncMessage) {
+  return msg.from === DEVICE
+}
+
+/**
+ * Confere se a conexão ainda está viva: sem resposta em alguns segundos, reconecta.
+ * O segundo sendHeartbeat derruba a conexão quando o primeiro ficou sem resposta.
+ */
+export function checkSyncConnection() {
+  const { realtime } = createClient()
+  if (!realtime.isConnected()) return
+  const answered = () => !realtime.pendingHeartbeatRef
+  if (answered()) realtime.sendHeartbeat()
+  setTimeout(() => {
+    if (!answered()) realtime.sendHeartbeat()
+  }, 3000)
 }
 
 export const SYNC_EVENT = EVENT
