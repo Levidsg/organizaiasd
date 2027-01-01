@@ -9,15 +9,12 @@ import { formatDurationInput, type ProgramItem } from "@/lib/program-utils"
  */
 
 export interface ExportSection {
-  label: string // título da coluna "Atividade" (ex.: "Escola Sabatina")
-  columnColor: string
-  rowColors: [string, string]
-  borderColor: string
+  label: string // título da coluna "Atividade"
+  /** Cor da faixa com o nome da seção ou do bloco. */
+  accent: string
   items: ProgramItem[]
-  /** Faixa com o nome do bloco (programas especiais). */
+  /** Faixa com o nome da seção ou do bloco. */
   band?: string
-  /** Cor dos títulos das colunas, se for diferente da faixa. */
-  headColor?: string
   /** Continuação da mesma tabela: não repete os títulos das colunas. */
   hideColumns?: boolean
 }
@@ -43,11 +40,19 @@ const COL_RESPONSIBLE = 290
 // Com a coluna Detalhes, Responsável fica mais estreita.
 const COL_RESPONSIBLE_NARROW = 200
 const COL_DETAILS = 285
-const TEXT_COLOR = "#1f2937"
+const TEXT_COLOR = "#20242c"
+const MUTED_COLOR = "#646973"
+const LINE_COLOR = "#e5e3e0"
 
 function fontFamily() {
   const family = typeof document !== "undefined" ? getComputedStyle(document.body).fontFamily : ""
   return family || "Inter, Arial, sans-serif"
+}
+
+/** Letra dos títulos (a mesma da tela, definida em app/layout.tsx). */
+function titleFamily() {
+  const family = typeof document !== "undefined" ? getComputedStyle(document.documentElement).getPropertyValue("--font-serif").trim() : ""
+  return family ? `${family}, Georgia, serif` : "Georgia, serif"
 }
 
 function wrapText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] {
@@ -99,7 +104,7 @@ function columns(withDetails: boolean): { time: Layout; duration: Layout; activi
   x += COL_DURATION
   const activity = { x, w: activityW, align: "left" as const }
   x += activityW
-  const responsible = { x, w: responsibleW, align: "center" as const }
+  const responsible = { x, w: responsibleW, align: "left" as const }
   x += responsibleW
   const details = { x, w: detailsW, align: "left" as const }
   return { time, duration, activity, responsible, details }
@@ -108,26 +113,29 @@ function columns(withDetails: boolean): { time: Layout; duration: Layout; activi
 const CELL_PAD = 10
 
 export async function renderProgramImage(opts: ExportOptions): Promise<Blob> {
-  if (typeof document !== "undefined" && document.fonts?.ready) await document.fonts.ready
-
   const family = fontFamily()
+  const serif = titleFamily()
+  // O canvas não espera a letra carregar: pede antes de medir e desenhar.
+  await Promise.all([`600 38px ${serif}`, `400 25px ${family}`, `500 25px ${family}`].map((font) => document.fonts.load(font))).catch(() => {})
+  await document.fonts.ready
+
   const measureCanvas = document.createElement("canvas")
   const m = measureCanvas.getContext("2d")!
   const withDetails = !!opts.showDetails && opts.sections.some((s) => s.items.some((i) => i.details?.trim()))
   const cols = columns(withDetails)
 
-  const fontTitle = `700 34px ${family}`
-  const fontSubtitle = `600 25px ${family}`
-  const fontColHeader = `700 19px ${family}`
-  const fontBand = `700 23px ${family}`
+  const fontTitle = `600 38px ${serif}`
+  const fontSubtitle = `400 25px ${family}`
+  const fontColHeader = `500 20px ${family}`
+  const fontBand = `600 26px ${serif}`
   const fontCell = `400 ${FONT_SIZE}px ${family}`
-  const fontCellStrong = `600 ${FONT_SIZE}px ${family}`
+  const fontCellStrong = `500 ${FONT_SIZE}px ${family}`
 
   // ── Medição ──
   m.font = fontTitle
-  const titleLines = wrapText(m, opts.title.toUpperCase(), WIDTH - PAD_X * 4)
+  const titleLines = wrapText(m, opts.title, WIDTH - PAD_X * 4)
   m.font = fontSubtitle
-  const subtitleText = opts.subtitle.filter(Boolean).join("  •  ")
+  const subtitleText = opts.subtitle.filter(Boolean).join("  ·  ")
   const subtitleLines = subtitleText ? wrapText(m, subtitleText, WIDTH - PAD_X * 4) : []
   const headerHeight = 28 + titleLines.length * 42 + (subtitleLines.length ? 6 + subtitleLines.length * 34 : 0) + 24
 
@@ -202,33 +210,32 @@ export async function renderProgramImage(opts: ExportOptions): Promise<Blob> {
 
     if (!section.hideColumns) {
       // Cabeçalho das colunas
-      ctx.fillStyle = section.headColor ?? section.columnColor
-      ctx.fillRect(0, y, WIDTH, COL_HEADER_H)
-      ctx.fillStyle = "#ffffff"
+      ctx.fillStyle = LINE_COLOR
+      ctx.fillRect(0, y + COL_HEADER_H - 1, WIDTH, 1)
+      ctx.fillStyle = MUTED_COLOR
       ctx.font = fontColHeader
       const headerY = y + COL_HEADER_H / 2
-      drawText("HORÁRIO", cols.time, headerY)
-      drawText("TEMPO", cols.duration, headerY)
-      drawText(section.label.toUpperCase(), cols.activity, headerY)
-      drawText("RESPONSÁVEL", cols.responsible, headerY)
-      if (withDetails) drawText("DETALHES", cols.details, headerY)
+      drawText("Horário", cols.time, headerY)
+      drawText("Tempo", cols.duration, headerY)
+      drawText(section.label, cols.activity, headerY)
+      drawText("Responsável", cols.responsible, headerY)
+      if (withDetails) drawText("Detalhes", cols.details, headerY)
       y += COL_HEADER_H
     }
 
     if (section.band !== undefined) {
-      ctx.fillStyle = section.columnColor
+      ctx.globalAlpha = 0.09
+      ctx.fillStyle = section.accent
       ctx.fillRect(0, y, WIDTH, BAND_H)
-      ctx.fillStyle = "#ffffff"
+      ctx.globalAlpha = 1
       ctx.font = fontBand
-      ctx.textAlign = "center"
-      ctx.fillText(section.band.toUpperCase(), WIDTH / 2, y + BAND_H / 2 + 1, WIDTH - PAD_X * 2)
+      ctx.textAlign = "left"
+      ctx.fillText(section.band, PAD_X + CELL_PAD, y + BAND_H / 2 + 1, WIDTH - (PAD_X + CELL_PAD) * 2)
       y += BAND_H
     }
 
-    rows.forEach((row, index) => {
-      ctx.fillStyle = section.rowColors[index % 2]
-      ctx.fillRect(0, y, WIDTH, row.height)
-      ctx.fillStyle = section.borderColor
+    rows.forEach((row) => {
+      ctx.fillStyle = LINE_COLOR
       ctx.fillRect(0, y + row.height - 1, WIDTH, 1)
 
       ctx.fillStyle = TEXT_COLOR
@@ -237,13 +244,16 @@ export async function renderProgramImage(opts: ExportOptions): Promise<Blob> {
       ctx.font = fontCellStrong
       drawText(row.item.time || "", cols.time, centerY)
       ctx.font = fontCell
+      ctx.fillStyle = MUTED_COLOR
       drawText(formatDurationInput(row.item.duration || ""), cols.duration, centerY)
+      ctx.fillStyle = TEXT_COLOR
+      ctx.font = fontCellStrong
 
       const activityTop = centerY - ((row.activity.length - 1) * LINE_HEIGHT) / 2
       row.activity.forEach((line, i) => drawText(line, cols.activity, activityTop + i * LINE_HEIGHT))
 
       const respTop = centerY - ((row.responsible.length - 1) * LINE_HEIGHT) / 2
-      ctx.font = fontCellStrong
+      ctx.font = fontCell
       row.responsible.forEach((line, i) => drawText(line, cols.responsible, respTop + i * LINE_HEIGHT))
 
       const detailsTop = centerY - ((row.details.length - 1) * LINE_HEIGHT) / 2

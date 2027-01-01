@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import useSWR, { mutate as globalMutate } from "swr";
 import { notifyChange } from "@/lib/realtime";
-import { Calendar, Plus, Pencil, Trash2, AlertTriangle, List, CalendarDays, Clock, MapPin } from "lucide-react";
+import { Plus, Pencil, Trash2, AlertTriangle, List, CalendarDays, Clock, MapPin } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { calledOffNotice, formatLongDate } from "@/lib/comissao";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -244,7 +244,7 @@ export function AgendaView() {
     });
 
     if (res.ok) {
-      toast.success(editingEvent ? "Evento atualizado!" : "Evento criado!");
+      toast.success(editingEvent ? "Evento atualizado" : "Evento criado");
       refreshEvents();
       setDialogOpen(false);
     } else {
@@ -264,7 +264,7 @@ export function AgendaView() {
     if (!window.confirm(question)) return;
     const res = await fetch(`/api/events?id=${id}`, { method: "DELETE" });
     if (res.ok) {
-      toast.success("Evento removido!");
+      toast.success("Evento removido");
       refreshEvents();
     } else {
       toast.error("Erro ao remover evento.");
@@ -289,18 +289,17 @@ export function AgendaView() {
       <div className="flex flex-col gap-4 md:gap-6">
         <div className="flex items-start justify-between gap-3">
         <div className="flex flex-col gap-1">
-          <h1 className="text-xl md:text-2xl font-bold text-foreground flex items-center gap-2">
-            <Calendar className="h-6 w-6 text-primary" />
+          <h1 className="font-serif text-2xl md:text-[28px] md:leading-9 font-semibold text-foreground">
             Agenda da Igreja
           </h1>
           <p className="hidden sm:block text-sm text-muted-foreground">
-            Eventos e atividades organizados por mês e departamento
+            Os eventos da igreja, mês a mês
           </p>
         </div>
           <Button onClick={openCreate} size="sm" className="shrink-0 gap-1">
             <Plus className="h-4 w-4" />
             <span className="sm:hidden">Novo</span>
-            <span className="hidden sm:inline">Novo Evento</span>
+            <span className="hidden sm:inline">Novo evento</span>
           </Button>
         </div>
 
@@ -341,7 +340,7 @@ export function AgendaView() {
                 </div>
                 <div className="flex gap-2">
                 <Select value={selectedDept} onValueChange={setSelectedDept}>
-                  <SelectTrigger className="flex-1 min-w-0 sm:w-[200px] sm:flex-none">
+                  <SelectTrigger className="flex-1 min-w-0 sm:w-[240px] sm:flex-none">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -378,7 +377,7 @@ export function AgendaView() {
                   <DialogContent>
                     <DialogHeader>
                       <DialogTitle>
-                        {editingEvent ? "Editar Evento" : "Novo Evento"}
+                        {editingEvent ? "Editar evento" : "Novo evento"}
                       </DialogTitle>
                     </DialogHeader>
                     <form onSubmit={handleSubmit} className="flex flex-col gap-3">
@@ -387,7 +386,7 @@ export function AgendaView() {
                         role="switch"
                         aria-checked={form.is_comissao}
                         className={cn(
-                          "flex items-center text-left w-full gap-3 px-3 py-2.5 rounded-lg border-2 transition-all",
+                          "flex items-center text-left w-full gap-3 px-3 py-2.5 rounded-lg border transition-colors",
                           form.is_comissao ? "border-red-500 bg-red-50 dark:bg-red-950" : "border-input hover:bg-muted/50",
                         )}
                         onClick={() => {
@@ -478,7 +477,7 @@ export function AgendaView() {
                             Departamento <span className="text-destructive">*</span>
                           </Label>
                           <Select value={form.department_id || undefined} onValueChange={(v) => setForm({ ...form, department_id: v })}>
-                            <SelectTrigger className={!form.department_id ? "border-destructive/50" : ""}>
+                            <SelectTrigger >
                               <SelectValue placeholder="Selecione o departamento" />
                             </SelectTrigger>
                             <SelectContent>
@@ -492,7 +491,7 @@ export function AgendaView() {
                         </div>
                       )}
                       <Button type="submit" className="w-full mt-1" disabled={!!conflictWarning && !forceCreate}>
-                        {editingEvent ? "Atualizar Evento" : "Criar Evento"}
+                        {editingEvent ? "Salvar evento" : "Criar evento"}
                       </Button>
                     </form>
                   </DialogContent>
@@ -510,9 +509,8 @@ export function AgendaView() {
           </CardHeader>
           <CardContent className="p-3 pt-0 sm:p-6 sm:pt-0">
             {sortedMonths.length === 0 ? (
-              <div className="text-center py-12 text-muted-foreground">
-                <Calendar className="h-10 w-10 mx-auto mb-3 opacity-40" />
-                <p>Nenhum evento encontrado para os filtros selecionados.</p>
+              <div className="text-center py-12 text-sm text-muted-foreground">
+                <p>Nenhum evento com esses filtros</p>
               </div>
             ) : (
               <div className="flex flex-col gap-6">
@@ -522,26 +520,23 @@ export function AgendaView() {
                   const firstDayOfMonth = new Date(year, month - 1, 1).getDay(); // 0 = Sunday
                   const blanks = Array.from({ length: firstDayOfMonth }, () => null);
                   const days = Array.from({ length: daysInMonth }, (_, i) => i + 1);
-                  const calendarCells = [...blanks, ...days];
+                  // Completa a última semana com dias vazios.
+                  const trailing = Array.from({ length: (7 - ((blanks.length + days.length) % 7)) % 7 }, () => null);
+                  const calendarCells = [...blanks, ...days, ...trailing];
                   
                   return (
                     <div key={month}>
-                      <div className="flex items-center gap-2 mb-3">
-                        <div className="h-8 w-1 rounded-full bg-primary" />
-                        <h3 className="text-sm font-semibold uppercase tracking-wider text-primary">
-                          {MONTH_NAMES[month]}
-                        </h3>
-                      </div>
+                      <h3 className="mb-3 font-serif text-lg font-semibold text-foreground">{MONTH_NAMES[month]}</h3>
                       
                       {viewMode === "calendar" ? (
                         <div className="grid grid-cols-7 gap-px bg-border rounded-xl overflow-hidden border">
                           {['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'].map(day => (
-                            <div key={day} className="bg-muted py-2 px-0.5 sm:p-3 text-center text-[10px] sm:text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                            <div key={day} className="bg-card py-2 px-0.5 sm:px-2 text-center sm:text-left text-[11px] sm:text-xs font-medium text-muted-foreground">
                               {day}
                             </div>
                           ))}
                           {calendarCells.map((day, idx) => {
-                            if (!day) return <div key={`blank-${idx}`} className="bg-muted/10 min-h-[52px] sm:min-h-[100px] p-2" />;
+                            if (!day) return <div key={`blank-${idx}`} className="bg-background min-h-[52px] sm:min-h-[100px] p-2" />;
                             
                             const dateString = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
                             const dayEvents = groupedEvents[month]?.filter(e => e.event_date === dateString) || [];
@@ -549,9 +544,9 @@ export function AgendaView() {
                             const isSelected = selectedDay === dateString;
                             
                             return (
-                              <div key={`day-${day}`} onClick={() => setSelectedDay(dateString)} className={cn("bg-card min-h-[52px] sm:min-h-[100px] p-1 sm:p-2 flex flex-col items-center sm:items-stretch gap-1 transition-colors border-t border-border focus-within:ring-2 relative group cursor-pointer sm:cursor-default", isToday && "bg-primary/5", isSelected && "ring-2 ring-inset ring-primary sm:ring-0")}>
+                              <div key={`day-${day}`} onClick={() => setSelectedDay(dateString)} className={cn("bg-card min-h-[52px] sm:min-h-[100px] p-1 sm:p-2 flex flex-col items-center sm:items-stretch gap-1 transition-colors focus-within:ring-2 relative group cursor-pointer sm:cursor-default", isSelected && "ring-2 ring-inset ring-primary sm:ring-0")}>
                                 <div className="flex justify-center sm:justify-between items-start w-full">
-                                  <span className={cn("text-xs font-semibold w-6 h-6 flex items-center justify-center rounded-full sm:mb-1", isToday ? "bg-primary text-primary-foreground" : "text-foreground/80")}>
+                                  <span className={cn("text-xs font-medium tabular-nums w-6 h-6 flex items-center justify-center rounded-full sm:mb-1", isToday ? "bg-primary text-primary-foreground" : "text-foreground/80")}>
                                     {day}
                                   </span>
                                   <Button variant="ghost" size="icon" className="hidden sm:inline-flex h-5 w-5 opacity-0 group-hover:opacity-100 transition-opacity" onClick={() => {
@@ -573,12 +568,10 @@ export function AgendaView() {
                                       key={event.id} 
                                       onClick={() => openEdit(event)} 
                                       className={cn(
-                                        "text-[10px] sm:text-xs truncate px-1.5 py-1.5 rounded cursor-pointer border shadow-sm transition-all hover:scale-[1.02]", 
+                                        "text-xs truncate px-2 py-1 rounded-md cursor-pointer transition-colors", 
                                         event.is_comissao 
-                                          ? "bg-red-100 dark:bg-red-950 border-red-200 dark:border-red-900 text-red-700 dark:text-red-400 font-bold" 
-                                          : event.departments 
-                                            ? "bg-muted/50 border-border font-medium" 
-                                            : "bg-background border-border"
+                                          ? "bg-red-50 hover:bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-400 font-medium" 
+                                          : "bg-muted hover:bg-border text-foreground"
                                       )}
                                       title={`${event.event_time || ''} - ${event.activity}${event.departments ? ` (${event.departments.name})` : ''}${event.event_location ? ` · ${event.event_location}` : ''}`}
                                     >
@@ -588,7 +581,7 @@ export function AgendaView() {
                                         )}
                                         <div className="flex flex-col leading-tight truncate">
                                           <span className="truncate">{event.activity}</span>
-                                          {event.event_time && <span className="opacity-70 text-[9px]">{event.event_time}</span>}
+                                          {event.event_time && <span className="text-[11px] tabular-nums opacity-70">{event.event_time}</span>}
                                         </div>
                                       </div>
                                     </div>
@@ -602,8 +595,8 @@ export function AgendaView() {
 
                       {viewMode === "calendar" && selectedDay.startsWith(`${year}-${String(month).padStart(2, '0')}-`) && (
                         <div className="sm:hidden mt-3 rounded-lg border border-border overflow-hidden bg-card">
-                          <div className="flex items-center justify-between px-3 py-2 bg-muted/50">
-                            <span className="text-sm font-semibold capitalize">
+                          <div className="flex items-center justify-between px-3 py-2 border-b border-border">
+                            <span className="text-sm font-medium first-letter:uppercase">
                               {new Date(selectedDay + "T12:00:00").toLocaleDateString("pt-BR", { weekday: "long", day: "2-digit", month: "2-digit" })}
                             </span>
                             <Button size="sm" variant="ghost" className="h-8 gap-1 text-primary" onClick={() => { openCreate(); setForm(prev => ({ ...prev, event_date: selectedDay })); }}>
@@ -627,23 +620,20 @@ export function AgendaView() {
                           <div className="hidden md:block">
                             <Table>
                             <TableHeader>
-                              <TableRow className="bg-muted/50">
-                                <TableHead className="w-[90px] text-foreground font-semibold">
-                                  Mês
-                                </TableHead>
-                                <TableHead className="w-[100px] text-foreground font-semibold">
+                              <TableRow className="hover:bg-transparent">
+                                <TableHead className="w-[84px]">
                                   Data
                                 </TableHead>
-                                <TableHead className="w-[80px] text-foreground font-semibold">
+                                <TableHead className="w-[88px]">
                                   Horário
                                 </TableHead>
-                                <TableHead className="text-foreground font-semibold">
+                                <TableHead className="">
                                   Evento / Atividade
                                 </TableHead>
-                                <TableHead className="w-[180px] text-foreground font-semibold">
+                                <TableHead className="w-[240px]">
                                   Departamento
                                 </TableHead>
-                                <TableHead className="w-[100px] text-foreground font-semibold text-right">
+                                <TableHead className="w-[100px] text-right">
                                   Ações
                                 </TableHead>
                               </TableRow>
@@ -654,28 +644,20 @@ export function AgendaView() {
                                   key={event.id}
                                   className={
                                     event.is_comissao
-                                      ? "bg-red-500/10 hover:bg-red-500/20 border-l-4 border-l-red-500"
+                                      ? "bg-red-50 hover:bg-red-100/70 dark:bg-red-950"
                                       : "hover:bg-muted/30"
                                   }
                                 >
-                                  <TableCell className="text-sm text-muted-foreground">
-                                    {MONTH_NAMES[event.month]}
+                                  <TableCell className="py-2">
+                                    <DayLeaf date={event.event_date} highlight={event.is_comissao} />
                                   </TableCell>
-                                  <TableCell className="text-sm font-medium text-foreground">
-                                    {new Date(
-                                      event.event_date + "T12:00:00",
-                                    ).toLocaleDateString("pt-BR", {
-                                      day: "2-digit",
-                                      month: "2-digit",
-                                    })}
+                                  <TableCell className="text-sm tabular-nums text-muted-foreground">
+                                    {event.event_time?.slice(0, 5) || "–"}
                                   </TableCell>
-                                  <TableCell className="text-sm text-foreground">
-                                    {event.event_time || "-"}
-                                  </TableCell>
-                                  <TableCell className="text-sm text-foreground">
+                                  <TableCell className="text-[15px] font-medium text-foreground">
                                     {event.activity}
                                     {event.event_location && (
-                                      <span className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground">
+                                      <span className="mt-0.5 flex items-center gap-1 text-xs font-normal text-muted-foreground">
                                         <MapPin className="h-3 w-3 shrink-0" />
                                         {event.event_location}
                                       </span>
@@ -683,27 +665,12 @@ export function AgendaView() {
                                   </TableCell>
                                   <TableCell>
                                     {event.is_comissao ? (
-                                      <Badge
-                                        variant="secondary"
-                                        className="border bg-red-100 text-red-800 border-red-300 font-semibold"
-                                      >
-                                        Comissão
-                                      </Badge>
+                                      <span className="text-sm font-medium text-red-700 dark:text-red-400">Comissão</span>
                                     ) : event.departments ? (
-                                      <Badge
-                                        variant="outline"
-                                        style={{
-                                          backgroundColor: `${event.departments.color}15`,
-                                          borderColor: `${event.departments.color}40`,
-                                        }}
-                                        className="border text-foreground font-medium"
-                                      >
-                                        <span 
-                                          className="w-2 h-2 rounded-full mr-1.5 inline-block" 
-                                          style={{ backgroundColor: event.departments.color }} 
-                                        />
+                                      <span className="flex items-center gap-2 text-sm text-foreground">
+                                        <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: event.departments.color }} />
                                         {event.departments.name}
-                                      </Badge>
+                                      </span>
                                     ) : (
                                       <span className="text-xs text-muted-foreground">
                                         -
@@ -715,7 +682,7 @@ export function AgendaView() {
                                       <Button
                                         variant="ghost"
                                         size="icon"
-                                        className="h-8 w-8"
+                                        className="h-8 w-8 text-muted-foreground"
                                         onClick={() => openEdit(event)}
                                       >
                                         <Pencil className="h-3.5 w-3.5" />
@@ -724,7 +691,7 @@ export function AgendaView() {
                                       <Button
                                         variant="ghost"
                                         size="icon"
-                                        className="h-8 w-8 text-destructive hover:text-destructive"
+                                        className="h-8 w-8 text-muted-foreground hover:text-destructive"
                                         onClick={() => handleDelete(event)}
                                       >
                                         <Trash2 className="h-3.5 w-3.5" />
@@ -778,7 +745,7 @@ function EventDetailDialog({ event, onClose, onEdit }: { event: EventItem | null
           <DialogTitle className="pr-6 text-left leading-snug">{event.activity}</DialogTitle>
         </DialogHeader>
         {event.is_comissao ? (
-          <Badge variant="secondary" className="w-fit border bg-red-100 text-red-800 border-red-300 font-semibold">
+          <Badge variant="secondary" className="w-fit border-transparent bg-red-50 text-red-700 font-medium">
             Comissão
           </Badge>
         ) : event.departments ? (
@@ -790,7 +757,7 @@ function EventDetailDialog({ event, onClose, onEdit }: { event: EventItem | null
         <dl className="flex flex-col divide-y divide-border rounded-lg border border-border">
           {rows.map(({ icon: Icon, label, value }) => (
             <div key={label} className="flex items-center gap-3 px-3 py-2.5">
-              <Icon className="h-4 w-4 shrink-0 text-primary" />
+              <Icon className="h-4 w-4 shrink-0 text-muted-foreground" />
               <dt className="w-16 shrink-0 text-sm text-muted-foreground">{label}</dt>
               <dd className="min-w-0 break-words text-sm font-medium text-foreground">{value}</dd>
             </div>
@@ -809,30 +776,34 @@ function EventDetailDialog({ event, onClose, onEdit }: { event: EventItem | null
   );
 }
 
+/** Folhinha do dia: dia da semana na tira de cima, número embaixo. Vermelha nas comissões. */
+function DayLeaf({ date, highlight }: { date: string; highlight?: boolean }) {
+  const d = new Date(date + "T12:00:00");
+  const weekday = d.toLocaleDateString("pt-BR", { weekday: "short" }).replace(".", "");
+  return (
+    <div className={cn("w-11 shrink-0 overflow-hidden rounded-lg border bg-card text-center", highlight ? "border-red-200" : "border-border")}>
+      <div className={cn("text-[11px] font-medium leading-4", highlight ? "bg-red-600 text-white" : "bg-muted text-muted-foreground")}>{weekday}</div>
+      <div className={cn("font-serif text-lg font-semibold leading-7 tabular-nums", highlight ? "text-red-700" : "text-foreground")}>{d.getDate()}</div>
+    </div>
+  );
+}
+
 /** Linha compacta de evento para o celular: data em destaque à esquerda, toque para editar. */
 function MobileEventRow({ event, onEdit, onDelete }: { event: EventItem; onEdit: () => void; onDelete: () => void }) {
-  const date = new Date(event.event_date + "T12:00:00");
-  const weekday = date.toLocaleDateString("pt-BR", { weekday: "short" }).replace(".", "");
   const time = event.event_time ? event.event_time.slice(0, 5) : null;
 
   return (
-    <div className={cn("flex items-center gap-2 pl-3 pr-1 py-2.5", event.is_comissao && "bg-red-500/10 border-l-4 border-l-red-500 pl-2")}>
+    <div className={cn("flex items-center gap-2 pl-3 pr-1 py-2.5", event.is_comissao && "bg-red-50 dark:bg-red-950")}>
       <button type="button" onClick={onEdit} className="flex flex-1 min-w-0 items-center gap-3 text-left">
-        <div className={cn("w-11 shrink-0 rounded-lg py-1.5 text-center leading-none", event.is_comissao ? "bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300" : "bg-muted text-foreground")}>
-          <div className="text-lg font-bold">{date.getDate()}</div>
-          <div className="text-[10px] uppercase mt-0.5 opacity-70">{weekday}</div>
-        </div>
+        <DayLeaf date={event.event_date} highlight={event.is_comissao} />
         <div className="min-w-0 flex-1">
-          <p className="font-semibold text-sm leading-snug line-clamp-2 text-foreground">{event.activity}</p>
-          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground min-w-0">
+          <p className="font-medium text-[15px] leading-snug line-clamp-2 text-foreground">{event.activity}</p>
+          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[13px] text-muted-foreground min-w-0">
             {time && (
-              <span className="flex items-center gap-1 shrink-0">
-                <Clock className="h-3 w-3" />
-                {time}
-              </span>
+              <span className="shrink-0 tabular-nums">{time}</span>
             )}
             {event.is_comissao ? (
-              <span className="font-semibold text-red-600 dark:text-red-400">Comissão</span>
+              <span className="font-medium text-red-700 dark:text-red-400">Comissão</span>
             ) : event.departments ? (
               <span className="flex items-center gap-1 min-w-0">
                 <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: event.departments.color }} />
@@ -851,7 +822,7 @@ function MobileEventRow({ event, onEdit, onDelete }: { event: EventItem; onEdit:
       <Button variant="ghost" size="icon" className="h-9 w-9 shrink-0 text-muted-foreground" onClick={onEdit} aria-label="Editar evento">
         <Pencil className="h-4 w-4" />
       </Button>
-      <Button variant="ghost" size="icon" className="h-9 w-9 shrink-0 text-destructive hover:text-destructive" onClick={onDelete} aria-label="Remover evento">
+      <Button variant="ghost" size="icon" className="h-9 w-9 shrink-0 text-muted-foreground hover:text-destructive" onClick={onDelete} aria-label="Remover evento">
         <Trash2 className="h-4 w-4" />
       </Button>
     </div>

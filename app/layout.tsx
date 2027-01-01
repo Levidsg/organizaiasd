@@ -1,6 +1,6 @@
 import type React from "react"
 import type { Metadata, Viewport } from "next"
-import { Inter } from "next/font/google"
+import { Inter, Source_Serif_4 } from "next/font/google"
 import { Toaster } from "@/components/ui/sonner"
 import { RealtimeSync } from "@/components/realtime-sync"
 import { ComissaoNotifier } from "@/components/comissao-notifier"
@@ -10,6 +10,8 @@ import { SplashScreen, splashScript } from "@/components/splash-screen"
 import "./globals.css"
 
 const inter = Inter({ subsets: ["latin"], display: "swap" })
+/** Letra de boletim impresso: títulos, nome do culto e número do dia. */
+const serif = Source_Serif_4({ subsets: ["latin"], display: "swap", variable: "--font-serif" })
 
 export const metadata: Metadata = {
   title: "OrganizaIASD",
@@ -38,7 +40,7 @@ export default function RootLayout({
   children: React.ReactNode
 }>) {
   return (
-    <html lang="pt-BR" suppressHydrationWarning>
+    <html lang="pt-BR" className={serif.variable} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: splashScript }} />
       </head>

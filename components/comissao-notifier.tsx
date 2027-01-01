@@ -108,7 +108,7 @@ export function ComissaoNotifier() {
       const result = await Notification.requestPermission()
       setPermission(result)
       if (result === "granted") {
-        toast.success("Notificações de comissão ativadas!")
+        toast.success("Notificações de comissão ativadas")
         setPushActive(await ensurePushSubscription())
       }
       else if (result === "denied") toast.info("Notificações bloqueadas. Dá para ativar depois nas configurações do navegador.")
