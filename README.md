@@ -10,8 +10,9 @@ em todos os aparelhos e os avisos de comissão chegam como notificação.
 
 **Agenda** (`/`)
 - Eventos por mês e ano, em lista ou em calendário.
-- Cada evento pode ter horário, local e departamento (com a cor do departamento).
-- Eventos marcados como **comissão** ficam em destaque e geram lembretes por notificação.
+- Cada evento tem um departamento (com a cor dele) e pode ter horário e local.
+- Eventos marcados como **comissão** não têm departamento, ficam em destaque e geram
+  lembretes por notificação.
 
 **Departamentos** (`/departamentos`)
 - Cadastro dos departamentos com nome, diretor, descrição e cor.
@@ -20,27 +21,28 @@ em todos os aparelhos e os avisos de comissão chegam como notificação.
 - Abas **Sábado** (Culto Divino e Escola Sabatina), **Domingo**, **Quarta** e **Especiais**.
 - Todos os campos são editados direto na tabela; cada campo salva sozinho.
 - **Especiais** têm também **Status** e **Detalhes** (texto livre). Tocar em "Aguardando início"
-  inicia a parte, e a que estava em andamento vira "Finalizado" sozinha.
+  (em telas menores, no botão ▶) inicia a parte; a que estava em andamento e as anteriores
+  viram "Finalizado" sozinhas.
 - **Blocos** (Especiais): faixas com título que separam momentos do programa. Cada bloco tem seu
-  próprio horário; arrastar a faixa move o bloco inteiro. No banco, é uma linha de
+  próprio horário; arrastar a faixa pela alça (⠿) move o bloco inteiro. No banco, é uma linha de
   `program_items` com `section = 'Bloco'` e o nome em `activity`.
 - **Horários automáticos:** preencha o primeiro horário e a duração de cada parte,
   e os horários seguintes são calculados (11:00 + 5 min → 11:05 …).
 - **Ordem das partes:** segure a alça (⠿) da linha e arraste. A duração acompanha a atividade
   e os horários do trecho são recalculados.
-- **Limpar** apaga só os responsáveis, para reaproveitar o programa na semana seguinte.
-- **Histórico** mostra quem mudou o quê e quando.
-- **Baixar** e **WhatsApp** geram uma imagem do programa, pronta para compartilhar.
+- **Limpar responsáveis** apaga só os responsáveis, para reaproveitar o programa na semana seguinte.
+- **Baixar** gera uma imagem do programa. No celular, **Enviar no WhatsApp** abre o menu de
+  compartilhar com essa imagem.
 
 **Para todos**
 - **Tempo real:** o que alguém salva aparece nos outros aparelhos sem recarregar a página.
 - **Notificações de comissão:** lembretes às 7h, 7 dias antes e 1 dia antes, com data,
   horário e local. Chegam mesmo com o app fechado, e o toque abre os detalhes na agenda.
   Comissão marcada para os próximos 7 dias também avisa na hora ("daqui a 3 dias"), e
-  mudar, remarcar ou apagar uma delas avisa de novo. Agendar mais longe não avisa na hora.
+  mudar a data, o horário ou o local, ou cancelar uma delas, avisa de novo. Agendar mais longe
+  não avisa na hora. Antes das 7h, se o lembrete do dia ainda vai sair, ele já vale como aviso.
 - **App instalável (PWA):** convite para adicionar à tela de início no iPhone e no Android.
-- **Identificação simples:** a pessoa informa nome e telefone ao entrar (fica salvo no
-  aparelho por 24h); o nome é usado no histórico de alterações.
+- **Sem login:** ninguém precisa se identificar, e o app não registra quem fez cada mudança.
 - Animação curta de abertura.
 
 ## Como ativar as notificações (para os membros)
@@ -101,7 +103,7 @@ pnpm build && pnpm start
 | `VAPID_SUBJECT` | não | Contato do remetente (`mailto:` ou `https:`). Padrão: o domínio de produção |
 | `CRON_SECRET` | para o lembrete | Protege a rota `/api/push/daily` |
 
-Sem as variáveis de push o app funciona normalmente, só sem notificações.
+Sem as variáveis de push o app funciona normalmente, só não avisa com o app fechado.
 
 Para gerar um par de chaves VAPID:
 
@@ -117,8 +119,8 @@ coloque em código, em commit ou em variável `NEXT_PUBLIC_*`.
 Os scripts ficam em `scripts/` e são rodados no **SQL Editor** do Supabase, nesta ordem:
 
 1. `001_create_tables.sql` — tabelas `departments`, `events`, `programs` e `program_items`
-2. `002_create_admin_and_seed.sql` — libera a edição pública de responsáveis e dirigentes
-3. `002_history_table.sql` — tabela `program_history` (histórico de alterações)
+2. `002_create_admin_and_seed.sql` — libera para qualquer pessoa a edição de programas e itens já criados
+3. `002_history_table.sql` — tabela `program_history` (histórico de alterações, hoje sem uso nas telas)
 4. `003_push_subscriptions.sql` — tabela `push_subscriptions` (aparelhos com notificação ativa)
 5. `004_event_location.sql` — coluna `events.event_location` (local do evento)
 6. `005_special_program_status_details.sql` — colunas `program_items.status` e `details` (programas especiais)
@@ -126,7 +128,8 @@ Os scripts ficam em `scripts/` e são rodados no **SQL Editor** do Supabase, nes
 > **Atenção ao montar um banco novo:** o código usa colunas que esses scripts ainda não
 > criam — `events.event_time`, `events.is_comissao`, `departments.director` e
 > `programs.program_type` (`sabado`, `domingo`, `quarta` ou `especial`). As políticas de `001` também exigem
-> usuário autenticado para criar e apagar registros, e o app não usa login do Supabase.
+> usuário autenticado para criar e apagar registros e para editar eventos e departamentos,
+> e o app não usa login do Supabase.
 > O banco de produção já tem esses ajustes; num banco novo, confira com o de produção
 > antes de usar.
 
@@ -146,27 +149,27 @@ app/
     departments/           Departamentos (GET, POST, PUT, DELETE)
     programs/              Programas (GET, POST, PUT, DELETE)
     programs/items/        Itens do programa: PATCH só com o que mudou
-    history/               Histórico de alterações (GET, POST)
+    history/               Histórico de alterações (GET, POST), sem uso nas telas
     push/subscribe/        Registra ou remove um aparelho (POST, DELETE)
     push/daily/            Lembretes de comissão, 7 dias e 1 dia antes (chamado pelo agendamento)
 components/
   agenda-view.tsx          Tela da agenda
   departments-view.tsx     Tela de departamentos
   program-view.tsx         Tela do programa (abas, edição, exportação)
-  program-history.tsx      Painel de histórico
+  program-history.tsx      Painel de histórico (sem uso)
   realtime-sync.tsx        Recarrega os dados quando outro aparelho salva
-  comissao-notifier.tsx    Convite para ativar as notificações
+  comissao-notifier.tsx    Convite para ativar as notificações e alertas dentro do site
   install-prompt.tsx       Convite para instalar o app (iOS e Android)
-  phone-login-provider.tsx Identificação por nome e telefone
+  phone-login-provider.tsx Identificação por nome e telefone (sem uso)
   splash-screen.tsx        Animação de abertura
 lib/
   program-utils.ts         Cálculo de horários em cascata e formatação
   export-program.ts        Gera a imagem do programa (canvas)
   realtime.ts              Canal de sincronização (Supabase Broadcast)
   push-client.ts           Assinatura de push no navegador
-  comissao.ts              Quando lembrar de cada comissão e o texto do lembrete
+  comissao.ts              Quando avisar de cada comissão e o texto dos avisos
   push-server.ts           Envio de push no servidor
-  history-tracker.ts       Registro no histórico
+  history-tracker.ts       Registro no histórico (sem uso)
   supabase/                Clientes Supabase (navegador, servidor e admin)
 public/
   sw.js                    Service worker (recebe e mostra as notificações)
@@ -179,8 +182,8 @@ vercel.json                Agendamento do lembrete diário
 
 **Tempo real.** Depois de salvar, o aparelho avisa no canal `organizaiasd-sync` o que
 mudou (programas, eventos ou departamentos). Os outros aparelhos recarregam só esses
-dados. Se o Realtime não conectar, o app recarrega a cada 20 segundos enquanto a aba
-estiver aberta.
+dados (departamentos recarregam também os eventos). Se o Realtime não conectar, o app
+recarrega a cada 20 segundos enquanto a aba estiver visível.
 
 **Salvamento do programa.** A tela manda para `PATCH /api/programs/items` apenas o que
 mudou (`updates`, `inserts` e `deletes`), em vez de regravar o programa inteiro.
@@ -188,7 +191,8 @@ mudou (`updates`, `inserts` e `deletes`), em vez de regravar o programa inteiro.
 **Notificações.** Ao tocar em **Ativar**, o navegador cria uma assinatura de push que é
 salva em `push_subscriptions`. O servidor envia os lembretes para todos os aparelhos;
 assinaturas expiradas são removidas automaticamente. O toque na notificação abre
-`/?evento=<id>`, que mostra os detalhes do evento na agenda.
+`/?evento=<id>`, que mostra os detalhes do evento na agenda (se a comissão foi apagada, abre
+só a agenda).
 
 **Lembrete diário.** O `vercel.json` agenda `GET /api/push/daily` todo dia às 7h
 (horário de Brasília). A rota só responde com o cabeçalho
