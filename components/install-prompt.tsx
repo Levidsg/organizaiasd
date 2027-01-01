@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { Bell, Ellipsis, EllipsisVertical, Share, SquarePlus, X } from "lucide-react"
+import { Bell, Ellipsis, EllipsisVertical, Share, SquarePlus, TextAlignStart, X } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { isIOS, isStandalone } from "@/lib/push-client"
@@ -117,9 +117,10 @@ export function InstallPrompt() {
             <li className="flex items-center gap-2">
               <Step n={1} />
               <span>
-                Toque em <Share className="inline h-4 w-4 -mt-1 text-primary" aria-label="Compartilhar" /> <b>Compartilhar</b>
+                No Safari, toque em <Share className="inline h-4 w-4 -mt-1 text-primary" aria-label="Compartilhar" /> <b>Compartilhar</b>
                 <span className="block text-xs text-muted-foreground">
-                  No iOS mais novo, ele fica dentro do botão <Ellipsis className="inline h-3.5 w-3.5" aria-label="mais" />
+                  Não aparece? Toque antes em <TextAlignStart className="inline h-3.5 w-3.5" aria-label="menu" />, ao lado do endereço, ou em{" "}
+                  <Ellipsis className="inline h-3.5 w-3.5" aria-label="mais" />
                 </span>
               </span>
             </li>
@@ -127,6 +128,7 @@ export function InstallPrompt() {
               <Step n={2} />
               <span>
                 Escolha <SquarePlus className="inline h-4 w-4 -mt-1 text-primary" aria-hidden /> <b>Adicionar à Tela de Início</b>
+                <span className="block text-xs text-muted-foreground">Se não aparecer, toque em Ver Mais ou role a lista</span>
               </span>
             </li>
             <li className="flex items-center gap-2">
