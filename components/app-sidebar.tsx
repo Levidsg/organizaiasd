@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils"
 const navItems = [
   { href: "/", label: "Agenda", icon: Calendar },
   { href: "/departamentos", label: "Departamentos", icon: Users },
-  { href: "/programa", label: "Programa do Culto", short: "Programa", icon: ClipboardList },
+  { href: "/programa", label: "Programa do culto", short: "Programa", icon: ClipboardList },
 ]
 
 export function AppSidebar() {
@@ -16,13 +16,12 @@ export function AppSidebar() {
 
   return (
     <aside className="hidden md:flex flex-col w-64 border-r border-border bg-card min-h-screen">
-      <div className="flex items-center gap-3 px-6 py-5 border-b border-border">
+      <div className="flex items-center gap-3 px-5 pt-5 pb-3">
         <div className="flex items-center justify-center w-9 h-9 rounded-lg bg-primary">
           <Church className="h-5 w-5 text-primary-foreground" />
         </div>
         <div>
-          <h1 className="text-sm font-semibold text-foreground">OrganizaIASD</h1>
-          <p className="text-xs text-muted-foreground">Gerenciamento</p>
+          <p className="font-serif text-base font-semibold text-foreground">OrganizaIASD</p>
         </div>
       </div>
       <nav className="flex flex-col gap-1 p-3 flex-1">
@@ -33,9 +32,9 @@ export function AppSidebar() {
               key={item.href}
               href={item.href}
               className={cn(
-                "flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors",
+                "flex items-center gap-3 px-3 h-9 rounded-lg text-sm font-medium transition-colors",
                 isActive
-                  ? "bg-primary text-primary-foreground"
+                  ? "bg-primary/10 text-primary"
                   : "text-muted-foreground hover:bg-muted hover:text-foreground"
               )}
             >

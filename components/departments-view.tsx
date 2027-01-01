@@ -5,7 +5,7 @@ import React from "react"
 import { useState } from "react"
 import useSWR, { mutate as globalMutate } from "swr"
 import { notifyChange } from "@/lib/realtime"
-import { Users, Plus, Pencil, Trash2, Search } from "lucide-react"
+import { Plus, Pencil, Trash2, Search } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -61,7 +61,7 @@ export function DepartmentsView() {
     })
 
     if (res.ok) {
-      toast.success(editing ? "Departamento atualizado!" : "Departamento criado!")
+      toast.success(editing ? "Departamento atualizado" : "Departamento criado")
       mutate()
       globalMutate((key) => typeof key === "string" && key.startsWith("/api/events"))
       notifyChange("departments")
@@ -77,7 +77,7 @@ export function DepartmentsView() {
     if (!window.confirm("Remover este departamento?")) return
     const res = await fetch(`/api/departments?id=${id}`, { method: "DELETE" })
     if (res.ok) {
-      toast.success("Departamento removido!")
+      toast.success("Departamento removido")
       mutate()
       globalMutate((key) => typeof key === "string" && key.startsWith("/api/events"))
       notifyChange("departments")
@@ -96,12 +96,11 @@ export function DepartmentsView() {
     <div className="p-4 md:p-6 w-full">
       <div className="flex flex-col gap-4 md:gap-6">
         <div className="flex flex-col gap-1">
-          <h1 className="text-xl md:text-2xl font-bold text-foreground flex items-center gap-2">
-            <Users className="h-6 w-6 text-primary" />
+          <h1 className="font-serif text-2xl md:text-[28px] md:leading-9 font-semibold text-foreground">
             Departamentos
           </h1>
           <p className="hidden sm:block text-sm text-muted-foreground">
-            Gerencie os departamentos e ministérios da igreja
+            Os ministérios da igreja e quem dirige cada um
           </p>
         </div>
 
@@ -109,7 +108,7 @@ export function DepartmentsView() {
           <div className="flex flex-1 sm:max-w-md items-center relative min-w-0">
             <Search className="h-4 w-4 absolute left-3 text-muted-foreground" />
             <Input 
-              placeholder="Pesquisar..." 
+              placeholder="Pesquisar" 
               value={search} 
               onChange={e => setSearch(e.target.value)} 
               className="pl-9 h-9" 
@@ -121,7 +120,7 @@ export function DepartmentsView() {
                 <Button onClick={openCreate} size="sm" className="h-9 gap-1">
                   <Plus className="h-4 w-4" />
                   <span className="sm:hidden">Novo</span>
-                  <span className="hidden sm:inline">Novo Departamento</span>
+                  <span className="hidden sm:inline">Novo departamento</span>
                 </Button>
               </DialogTrigger>
               <DialogContent>
@@ -163,7 +162,7 @@ export function DepartmentsView() {
                         key={color}
                         type="button"
                         onClick={() => setForm({ ...form, color })}
-                        className="w-8 h-8 rounded-lg border-2 transition-all"
+                        className="w-8 h-8 rounded-lg border-2 transition-[border-color,transform]"
                         style={{
                           backgroundColor: color,
                           borderColor: form.color === color ? "hsl(var(--foreground))" : "transparent",
@@ -190,9 +189,8 @@ export function DepartmentsView() {
         {!departments || departments.length === 0 ? (
           <Card className="mt-4">
             <CardContent className="py-12 text-center text-muted-foreground">
-              <Users className="h-10 w-10 mx-auto mb-3 opacity-40" />
               <p>Nenhum departamento cadastrado.</p>
-              <p className="text-xs mt-1">Clique em &quot;Novo Departamento&quot; para começar.</p>
+              <p className="text-xs mt-1">Clique em &quot;Novo departamento&quot; para começar.</p>
             </CardContent>
           </Card>
         ) : filteredDepartments.length === 0 ? (
@@ -206,22 +204,21 @@ export function DepartmentsView() {
         ) : (
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 sm:mt-4">
             {filteredDepartments.map((dept) => (
-              <Card key={dept.id} className="relative group overflow-hidden">
-                <div className="absolute top-0 left-0 w-full h-1" style={{ backgroundColor: dept.color }} />
-                <CardHeader className="p-4 pb-1 sm:p-6 sm:pb-2">
+              <Card key={dept.id} className="group">
+                <CardHeader className="p-4 pb-1 sm:p-5 sm:pb-1">
                   <div className="flex items-start justify-between">
                     <div className="flex items-center gap-2.5">
                       <div
                         className="w-3 h-3 rounded-full shrink-0"
                         style={{ backgroundColor: dept.color }}
                       />
-                      <CardTitle className="text-base text-card-foreground">{dept.name}</CardTitle>
+                      <CardTitle className="text-base tracking-normal text-card-foreground">{dept.name}</CardTitle>
                     </div>
-                    <div className="flex items-center gap-0.5 -mr-2 -mt-1 md:opacity-0 md:group-hover:opacity-100 transition-opacity">
+                    <div className="flex items-center gap-0.5 -mr-2 -mt-1 md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100 transition-opacity">
                       <Button
                         variant="ghost"
                         size="icon"
-                        className="h-9 w-9 md:h-7 md:w-7"
+                        className="h-9 w-9 md:h-7 md:w-7 text-muted-foreground"
                         onClick={() => openEdit(dept)}
                       >
                         <Pencil className="h-3.5 w-3.5" />
@@ -230,7 +227,7 @@ export function DepartmentsView() {
                       <Button
                         variant="ghost"
                         size="icon"
-                        className="h-9 w-9 md:h-7 md:w-7 text-destructive hover:text-destructive"
+                        className="h-9 w-9 md:h-7 md:w-7 text-muted-foreground hover:text-destructive"
                         onClick={() => handleDelete(dept.id)}
                       >
                         <Trash2 className="h-3.5 w-3.5" />
@@ -239,10 +236,10 @@ export function DepartmentsView() {
                     </div>
                   </div>
                 </CardHeader>
-                <CardContent className="flex flex-col gap-1 p-4 pt-0 sm:p-6 sm:pt-0">
+                <CardContent className="flex flex-col gap-1 p-4 pt-0 pl-10 sm:p-5 sm:pt-0 sm:pl-11">
                   {dept.director && (
-                    <p className="text-sm font-medium text-foreground">
-                      Titular: {dept.director}
+                    <p className="text-sm text-foreground">
+                      {dept.director}
                     </p>
                   )}
                   <p className="text-sm text-muted-foreground line-clamp-2">

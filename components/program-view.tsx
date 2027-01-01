@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react"
 import useSWR from "swr"
-import { ClipboardList, Download, Share2, MoreVertical, User, Check, Loader2, Eraser, Plus, Trash2, Pencil, GripVertical, Rows3, Play, Square, RotateCcw, FileText, Clock } from "lucide-react"
+import { Download, Share2, MoreVertical, User, Check, Loader2, Eraser, Plus, Trash2, Pencil, GripVertical, Rows3, Play, Square, RotateCcw, FileText, Clock } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -52,12 +52,13 @@ const fetcher = async (url: string) => {
    Configuração visual de cada aba
    ══════════════════════════════════ */
 
+/** A cor fica só no título do programa, das seções e dos blocos; as linhas alternam branco e cinza claro. */
 interface SectionTheme {
-  columnColor: string
-  rowColors: [string, string]
-  borderColor: string
   accent: string
 }
+
+/** Fundo bem claro na cor da seção, para as faixas de título. */
+const tint = (accent: string) => `color-mix(in srgb, ${accent} 9%, white)`
 
 interface SectionConfig {
   key: string
@@ -65,7 +66,8 @@ interface SectionConfig {
   match: (item: ProgramItem) => boolean
   defaultSection: string
   theme: SectionTheme
-  mobileTitle?: string
+  /** Faixa com o nome da seção. */
+  title?: string
 }
 
 interface TabConfig {
@@ -94,28 +96,28 @@ const TAB_CONFIGS: Record<TabConfig["type"], TabConfig> = {
     showDate: true,
     leaderPlaceholder: "Definir dirigentes",
     centeredResponsible: true,
-    hint: "Toque nos campos para editar. Ao mudar horário ou tempo, os horários seguintes se ajustam.",
+    hint: "Toque em um campo para editar. Ao mudar horário ou tempo, os seguintes se ajustam.",
     sections: [
       {
         key: "culto",
         label: "Atividade",
         match: (i) => i.section !== ESCOLA_SABATINA,
         defaultSection: "Culto Divino",
-        theme: { columnColor: "#3b5998", rowColors: ["#dce3f0", "#e8eef6"], borderColor: "#c5d0e0", accent: "#3b5998" },
+        theme: { accent: "#3b5998" },
       },
       {
         key: "escola",
-        label: ESCOLA_SABATINA,
+        label: "Atividade",
         match: (i) => i.section === ESCOLA_SABATINA,
         defaultSection: ESCOLA_SABATINA,
-        mobileTitle: ESCOLA_SABATINA,
-        theme: { columnColor: "#5a7a3a", rowColors: ["#d6e4c8", "#e4eeda"], borderColor: "#b8ccaa", accent: "#5a7a3a" },
+        title: ESCOLA_SABATINA,
+        theme: { accent: "#5a7a3a" },
       },
     ],
   },
   domingo: {
     type: "domingo",
-    headerColor: "#5b7fa5",
+    headerColor: "#46698f",
     fixedTitle: "Programa Domingo",
     titleEditable: false,
     showDate: true,
@@ -128,7 +130,7 @@ const TAB_CONFIGS: Record<TabConfig["type"], TabConfig> = {
         label: "Atividade",
         match: all,
         defaultSection: "Domingo",
-        theme: { columnColor: "#7a9cc6", rowColors: ["#dce8f4", "#e8f0f8"], borderColor: "#b8ccdd", accent: "#5b7fa5" },
+        theme: { accent: "#46698f" },
       },
     ],
   },
@@ -147,7 +149,7 @@ const TAB_CONFIGS: Record<TabConfig["type"], TabConfig> = {
         label: "Atividade",
         match: all,
         defaultSection: "Quarta",
-        theme: { columnColor: "#4d8a65", rowColors: ["#d4e8dc", "#e2f0e8"], borderColor: "#a8ccb8", accent: "#3a6b4f" },
+        theme: { accent: "#3a6b4f" },
       },
     ],
   },
@@ -167,7 +169,7 @@ const TAB_CONFIGS: Record<TabConfig["type"], TabConfig> = {
         label: "Atividade",
         match: all,
         defaultSection: "Especial",
-        theme: { columnColor: "#8a65a8", rowColors: ["#e8dff0", "#f0eaf6"], borderColor: "#c4b8d4", accent: "#6b4f8a" },
+        theme: { accent: "#6b4f8a" },
       },
     ],
   },
@@ -176,18 +178,19 @@ const TAB_CONFIGS: Record<TabConfig["type"], TabConfig> = {
 /** Cores dos blocos dos especiais, na ordem em que aparecem. */
 const BLOCK_THEMES: SectionTheme[] = [
   TAB_CONFIGS.especial.sections[0].theme,
-  { columnColor: "#5a7a3a", rowColors: ["#d6e4c8", "#e4eeda"], borderColor: "#b8ccaa", accent: "#4c6a2f" },
-  { columnColor: "#3b5998", rowColors: ["#dce3f0", "#e8eef6"], borderColor: "#c5d0e0", accent: "#3b5998" },
-  { columnColor: "#a8622e", rowColors: ["#f3e2d3", "#f9eee4"], borderColor: "#dec4ae", accent: "#8f5021" },
-  { columnColor: "#2f7a80", rowColors: ["#d2e8ea", "#e2f1f2"], borderColor: "#acced1", accent: "#286b70" },
+  { accent: "#4c6a2f" },
+  { accent: "#3b5998" },
+  { accent: "#8f5021" },
+  { accent: "#286b70" },
 ]
 
 /** Cor e listra de cada linha, conforme o bloco em que ela está. */
 function blockStyles(items: ProgramItem[]) {
   return blockGroups(items).flatMap((group, g) => {
     const theme = BLOCK_THEMES[g % BLOCK_THEMES.length]
+    // A primeira linha de cada bloco é sempre branca.
     const offset = isBlock(items[group[0]]) ? 1 : 0
-    return group.map((_, i) => ({ theme, group: g, striped: (i - offset) % 2 === 0 }))
+    return group.map((_, i) => ({ theme, group: g, striped: (i - offset) % 2 === 1 }))
   })
 }
 
@@ -222,11 +225,10 @@ export function ProgramView() {
   const [activeTab, setActiveTab] = useState<TabType>("sabado")
 
   return (
-    <div className="p-3 md:p-6 w-full">
+    <div className="p-4 md:p-6 w-full">
       <div className="flex flex-col gap-3">
-        <h1 className="text-xl md:text-2xl font-bold text-foreground flex items-center gap-2">
-          <ClipboardList className="h-5 w-5 md:h-6 md:w-6 text-primary" />
-          Programa do Culto
+        <h1 className="font-serif text-2xl md:text-[28px] md:leading-9 font-semibold text-foreground">
+          Programa do culto
         </h1>
 
         <div className="flex border-b border-border overflow-x-auto" role="tablist">
@@ -237,7 +239,7 @@ export function ProgramView() {
               aria-selected={activeTab === tab}
               onClick={() => setActiveTab(tab)}
               className={cn(
-                "px-5 py-2.5 text-sm font-semibold transition-colors relative whitespace-nowrap",
+                "flex-1 sm:flex-none px-2 sm:px-4 py-2.5 text-sm font-medium transition-colors relative whitespace-nowrap",
                 activeTab === tab ? "text-primary border-b-2 border-primary -mb-px" : "text-muted-foreground hover:text-foreground",
               )}
             >
@@ -355,7 +357,7 @@ function useProgramEditor(programId: string | null) {
   const saveCell = (index: number, field: ItemField, value: string) => {
     const next = items.map((item, i) => (i === index ? { ...item, [field]: value } : item))
     const cascaded = field === "time" || field === "duration" ? cascadeTimes(next, index) : next
-    return commitItems(cascaded, "Salvo!")
+    return commitItems(cascaded, "Salvo")
   }
 
   const blankLine = (section: string, time: string): ProgramItem => ({ section, time, duration: "", activity: "", responsible: "", sort_order: 0 })
@@ -364,38 +366,38 @@ function useProgramEditor(programId: string | null) {
 
   const addRowBelow = (index: number) => {
     const current = items[index]
-    if (!isBlock(current)) return insertAfter(index, [blankLine(current.section, calcNextTime(current.time, current.duration))], "Linha adicionada!")
+    if (!isBlock(current)) return insertAfter(index, [blankLine(current.section, calcNextTime(current.time, current.duration))], "Linha adicionada")
     // Logo abaixo do título: vira a primeira do bloco, no horário em que ele começa.
     const first = items[index + 1]
     const time = (first && !isBlock(first) && first.time) || endTimeAt(items, index)
-    return insertAfter(index, [emptySpecialItem(time)], "Linha adicionada!")
+    return insertAfter(index, [emptySpecialItem(time)], "Linha adicionada")
   }
 
-  const addRowAtEnd = (section: string) => insertAfter(items.length - 1, [blankLine(section, endTimeAt(items, items.length - 1))], "Linha adicionada!")
+  const addRowAtEnd = (section: string) => insertAfter(items.length - 1, [blankLine(section, endTimeAt(items, items.length - 1))], "Linha adicionada")
 
   /** As linhas que vierem depois passam a ser do bloco novo; se não houver, ele já nasce com uma vazia. */
   const addBlockBelow = (index: number) => {
     const next = items[index + 1]
     const hasLines = next && !isBlock(next)
-    return insertAfter(index, hasLines ? [newBlock()] : [newBlock(), emptySpecialItem(endTimeAt(items, index))], "Bloco adicionado!")
+    return insertAfter(index, hasLines ? [newBlock()] : [newBlock(), emptySpecialItem(endTimeAt(items, index))], "Bloco adicionado")
   }
 
   const deleteRow = (index: number) => {
     const next = items.filter((_, i) => i !== index)
     if (isBlock(items[index])) {
       if (!window.confirm("Excluir este bloco? Só o título é apagado, as linhas continuam no programa.")) return
-      return commitItems(next, "Bloco removido!")
+      return commitItems(next, "Bloco removido")
     }
     if (!window.confirm("Deseja excluir esta linha?")) return
     // A linha anterior "puxa" as seguintes para preencher o espaço.
-    return commitItems(cascadeTimes(next, index - 1), "Linha removida!")
+    return commitItems(cascadeTimes(next, index - 1), "Linha removida")
   }
 
   /** Move uma linha dentro da seção. `positions` = índices das linhas da seção em `items`. */
   const reorderRow = (positions: number[], from: number, to: number) =>
-    commitItems(reorderItems(items, positions, from, to), "Ordem alterada!")
+    commitItems(reorderItems(items, positions, from, to), "Ordem alterada")
 
-  const moveBlock = (from: number, to: number) => commitItems(reorderBlocks(items, from, to), "Ordem alterada!")
+  const moveBlock = (from: number, to: number) => commitItems(reorderBlocks(items, from, to), "Ordem alterada")
 
   const setStatus = async (index: number, status: ItemStatus) => {
     const before = items
@@ -409,7 +411,7 @@ function useProgramEditor(programId: string | null) {
           // Devolve só os status que esta ação mudou, sem mexer no que veio depois.
           const changed = new Map(before.filter((item, i) => item.status !== next[i].status).map((item) => [item.id, item.status ?? "aguardando"]))
           const current = programRef.current?.program_items || []
-          void commitItems(current.map((item) => (changed.has(item.id) ? { ...item, status: changed.get(item.id) } : item)), "Desfeito!")
+          void commitItems(current.map((item) => (changed.has(item.id) ? { ...item, status: changed.get(item.id) } : item)), "Desfeito")
         },
       },
     })
@@ -417,12 +419,12 @@ function useProgramEditor(programId: string | null) {
 
   const resetStatus = () => {
     if (!window.confirm("Voltar todas as partes para Aguardando início?")) return
-    return commitItems(items.map((item) => ({ ...item, status: "aguardando" as const })), "Status reiniciado!")
+    return commitItems(items.map((item) => ({ ...item, status: "aguardando" as const })), "Status reiniciado")
   }
 
   const clearResponsibles = async () => {
     if (!window.confirm("Limpar todos os campos de responsáveis?")) return
-    return commitItems(items.map((item) => ({ ...item, responsible: "" })), "Responsáveis limpos!")
+    return commitItems(items.map((item) => ({ ...item, responsible: "" })), "Responsáveis limpos")
   }
 
   return { program, error, items, mutate, saveCell, addRowBelow, addRowAtEnd, addBlockBelow, deleteRow, reorderRow, moveBlock, setStatus, resetStatus, clearResponsibles, saveHeader }
@@ -490,7 +492,7 @@ function ProgramEditor({
     setExporting(true)
     try {
       downloadBlob(await renderProgramImage(buildExportOptions(program, config)), fileName)
-      toast.success("Imagem exportada!")
+      toast.success("Imagem exportada")
     } catch {
       toast.error("Erro ao exportar imagem")
     }
@@ -518,74 +520,94 @@ function ProgramEditor({
     setSharing(false)
   }
 
+  // Ações menos usadas: discretas no computador, dentro do menu no celular.
+  const actions = [
+    { label: "Limpar responsáveis", icon: Eraser, onClick: () => void handleClear() },
+    ...(config.tracking && items.some((item) => item.status && item.status !== "aguardando") ? [{ label: "Reiniciar status", icon: RotateCcw, onClick: () => void editor.resetStatus() }] : []),
+    ...(onDeleteProgram ? [{ label: "Excluir programa", icon: Trash2, onClick: () => onDeleteProgram(program) }] : []),
+  ]
+
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <p className="text-xs md:text-sm text-muted-foreground">
           <span className="sm:hidden">Toque para editar. Segure <GripVertical className="inline h-3.5 w-3.5 -mt-0.5" aria-label="a alça" /> e arraste para mudar a ordem.</span>
           <span className="hidden sm:inline">{config.hint}</span>
         </p>
-        <div className="grid grid-cols-3 gap-2 sm:flex sm:self-auto sm:flex-wrap [&>button]:px-2 sm:[&>button]:px-3">
-          <Button onClick={handleClear} disabled={clearing} size="sm" variant="outline" className="gap-1.5 border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive bg-transparent">
-            {clearing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Eraser className="h-4 w-4" />}
-            Limpar
-          </Button>
-          {config.tracking && items.some((item) => item.status && item.status !== "aguardando") && (
-            <Button onClick={editor.resetStatus} size="sm" variant="outline" className="gap-1.5 bg-transparent">
-              <RotateCcw className="h-4 w-4" /> Reiniciar
-            </Button>
-          )}
-          {onDeleteProgram && (
-            <Button onClick={() => onDeleteProgram(program)} size="sm" variant="outline" className="gap-1.5 border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive bg-transparent">
-              <Trash2 className="h-4 w-4" /> Excluir
-            </Button>
-          )}
-          <Button onClick={handleExport} disabled={exporting} size="sm" className="gap-1.5">
-            {exporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
-            <span className="sm:hidden">Baixar</span>
-            <span className="hidden sm:inline">Exportar PNG</span>
-          </Button>
-          <Button onClick={handleShare} disabled={sharing} size="sm" className="gap-1.5 md:hidden bg-[#25D366] hover:bg-[#1ebe5b] text-white">
+        <div className="flex gap-2 sm:items-center">
+          {/* Celular: WhatsApp é a ação principal; o resto fica ao lado e no menu. */}
+          <Button onClick={handleShare} disabled={sharing} size="sm" className="h-10 flex-1 gap-2 bg-[#128040] text-white hover:bg-[#0f6e37] md:hidden">
             {sharing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Share2 className="h-4 w-4" />}
-            WhatsApp
+            Enviar no WhatsApp
           </Button>
+          <div className="hidden sm:flex sm:items-center">
+            {actions.map(({ label, icon: Icon, onClick }) => (
+              <Button key={label} onClick={onClick} disabled={clearing} size="sm" variant="ghost" className="gap-2 text-muted-foreground">
+                <Icon className="h-4 w-4" /> {label}
+              </Button>
+            ))}
+          </div>
+          <Button onClick={handleExport} disabled={exporting} size="sm" variant="outline" className="h-10 gap-2 bg-card sm:h-9 md:border-primary md:bg-primary md:text-primary-foreground md:hover:bg-primary/90 md:hover:text-primary-foreground">
+            {exporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+            Baixar<span className="hidden md:inline -ml-1">imagem</span>
+          </Button>
+          <DropdownMenu modal={false}>
+            <DropdownMenuTrigger asChild>
+              <Button size="icon" variant="outline" className="shrink-0 bg-card sm:hidden" aria-label="Mais ações">
+                <MoreVertical className="h-4 w-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-56">
+              {actions.map(({ label, icon: Icon, onClick }) => (
+                <DropdownMenuItem key={label} onSelect={onClick} disabled={clearing} className="gap-2 py-2.5">
+                  <Icon className="h-4 w-4 text-muted-foreground" /> {label}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       </div>
 
       <div className="w-full rounded-lg border border-border shadow-sm bg-card overflow-hidden has-[[data-dragging]]:overflow-visible">
-        <div className="w-full px-3 py-3 text-center text-sm md:text-base font-bold uppercase tracking-wide text-white" style={{ backgroundColor: config.headerColor }}>
-          <div className="flex items-center justify-center gap-1 flex-wrap">
+        <div className="w-full px-3 py-4 text-center text-white" style={{ backgroundColor: config.headerColor }}>
+          <div className="flex justify-center font-serif text-xl md:text-2xl font-semibold leading-8">
             {config.titleEditable ? (
-              <HeaderField value={program.title} placeholder="Título" onSave={(v) => editor.saveHeader({ title: v }, "Título salvo!")} />
+              <HeaderField value={program.title} placeholder="Título" onSave={(v) => editor.saveHeader({ title: v }, "Título salvo")} />
             ) : (
               <span>{title}</span>
             )}
+          </div>
+          <div className="mt-1 flex items-center justify-center gap-1 flex-wrap text-sm">
             {config.showDate && (
               <>
-                <span aria-hidden>-</span>
                 <HeaderField
                   type="date"
                   value={program.program_date}
                   display={formatDate(program.program_date)}
                   placeholder="Data"
-                  onSave={(v) => (v ? editor.saveHeader({ program_date: v }, "Data salva!") : Promise.resolve(false))}
+                  onSave={(v) => (v ? editor.saveHeader({ program_date: v }, "Data salva") : Promise.resolve(false))}
                 />
+                <span aria-hidden className="hidden opacity-60 sm:inline">·</span>
               </>
             )}
-            <span aria-hidden>-</span>
-            <HeaderField value={program.leader || ""} placeholder={config.leaderPlaceholder} onSave={(v) => editor.saveHeader({ leader: v }, "Dirigente salvo!")} />
+            <HeaderField value={program.leader || ""} placeholder={config.leaderPlaceholder} onSave={(v) => editor.saveHeader({ leader: v }, "Dirigente salvo")} />
           </div>
         </div>
 
         {sections.map(({ section, rows }, sIdx) =>
           rows.length === 0 && sIdx > 0 ? null : (
             <div key={section.key}>
-              <ColumnHeader
-                columns={config.tracking ? ["Status", "Horário", "Tempo", section.label, "Responsável", "Detalhes"] : ["Horário", "Tempo", section.label, "Responsável"]}
-                grid={config.tracking ? LAYOUT_TRACKING.row : LAYOUT_BASIC.row}
-                theme={section.theme}
-                mobileTitle={section.mobileTitle}
-              />
+              {section.title && (
+                <div className="px-4 py-2 font-serif text-base font-semibold" style={{ backgroundColor: tint(section.theme.accent), color: section.theme.accent }}>
+                  {section.title}
+                </div>
+              )}
+              {sIdx === 0 && (
+                <ColumnHeader
+                  columns={config.tracking ? ["Status", "Horário", "Tempo", section.label, "Responsável", "Detalhes"] : ["Horário", "Tempo", section.label, "Responsável"]}
+                  grid={config.tracking ? LAYOUT_TRACKING.row : LAYOUT_BASIC.row}
+                />
+              )}
               <SectionRows
                 rows={rows}
                 theme={section.theme}
@@ -633,28 +655,21 @@ function buildExportOptions(program: Program, config: TabConfig): ExportOptions 
     subtitle: [config.showDate ? formatDate(program.program_date) : "", program.leader || ""],
     headerColor: config.headerColor,
     showDetails: config.tracking,
-    sections: config.tracking ? exportBlocks(items, config.sections[0]) : config.sections.map((section) => ({
-      label: section.label,
-      columnColor: section.theme.columnColor,
-      rowColors: section.theme.rowColors,
-      borderColor: section.theme.borderColor,
-      items: items.filter(section.match),
-    })),
+    sections: config.tracking ? exportBlocks(items, config.sections[0]) : config.sections
+      .map((section) => ({ label: section.label, accent: section.theme.accent, band: section.title, items: items.filter(section.match) }))
+      .filter((section) => section.items.length > 0)
+      .map((section, i) => ({ ...section, hideColumns: i > 0 })),
   }
 }
 
 /** Na imagem, cada bloco vira uma faixa com o nome, dentro da mesma tabela. */
-function exportBlocks(items: ProgramItem[], { label, theme: main }: SectionConfig): ExportOptions["sections"] {
+function exportBlocks(items: ProgramItem[], { label }: SectionConfig): ExportOptions["sections"] {
   const styles = blockStyles(items)
   return blockGroups(items).map((group, g) => {
-    const theme = styles[group[0]].theme
     const title = items[group[0]]
     return {
       label,
-      headColor: main.columnColor,
-      columnColor: theme.columnColor,
-      rowColors: theme.rowColors,
-      borderColor: theme.borderColor,
+      accent: styles[group[0]].theme.accent,
       band: isBlock(title) ? title.activity || "Bloco" : undefined,
       hideColumns: g > 0,
       items: group.map((i) => items[i]).filter((item) => !isBlock(item)),
@@ -662,25 +677,17 @@ function exportBlocks(items: ProgramItem[], { label, theme: main }: SectionConfi
   })
 }
 
-function ColumnHeader({ columns, grid, theme, mobileTitle }: { columns: string[]; grid: string; theme: SectionTheme; mobileTitle?: string }) {
-  const cell = "px-2 py-2 text-left text-xs font-bold uppercase tracking-wider text-white"
+function ColumnHeader({ columns, grid }: { columns: string[]; grid: string }) {
   return (
-    <>
-      <div className={cn("hidden", grid)} style={{ backgroundColor: theme.columnColor }}>
-        <div />
-        {columns.map((column) => (
-          <div key={column} className={cell}>
-            {column}
-          </div>
-        ))}
-        <div />
-      </div>
-      {mobileTitle && (
-        <div className="md:hidden w-full px-3 py-2 text-center text-xs font-bold uppercase tracking-wider text-white" style={{ backgroundColor: theme.columnColor }}>
-          {mobileTitle}
+    <div className={cn("hidden border-b border-border", grid)}>
+      <div />
+      {columns.map((column) => (
+        <div key={column} className="px-4 py-2 text-left text-xs font-medium text-muted-foreground">
+          {column}
         </div>
-      )}
-    </>
+      ))}
+      <div />
+    </div>
   )
 }
 
@@ -731,7 +738,7 @@ function SectionRows({
               item={item}
               theme={rowTheme}
               dragging={active}
-              grip={groups.length > 1 ? <DragHandle light {...(saving ? {} : blockHandleProps(styles![i].group))} disabled={saving} active={active} accent={rowTheme.accent} label={`bloco ${item.activity}`} /> : null}
+              grip={groups.length > 1 ? <DragHandle {...(saving ? {} : blockHandleProps(styles![i].group))} disabled={saving} active={active} accent={rowTheme.accent} label={`bloco ${item.activity}`} /> : null}
               onRename={(name) => editor.saveCell(index, "activity", name)}
               onAddBelow={() => editor.addRowBelow(index)}
               onDelete={() => editor.deleteRow(index)}
@@ -744,7 +751,7 @@ function SectionRows({
             key={key}
             item={item}
             theme={rowTheme}
-            striped={styles?.[i].striped ?? i % 2 === 0}
+            striped={styles?.[i].striped ?? i % 2 === 1}
             tracking={tracking}
             isNext={i === nextAt}
             centeredResponsible={centeredResponsible}
@@ -788,33 +795,32 @@ function BlockRow({
       data-block
       data-dragging={dragging || undefined}
       className={cn(
-        "relative flex items-center min-h-11 px-0.5 md:px-2 text-white text-sm font-bold uppercase tracking-wide",
+        "relative flex items-center min-h-11 px-0.5 md:px-2 border-b border-border font-serif text-base font-semibold",
         dragging && "z-30 rounded-t-lg shadow-[0_12px_28px_rgba(15,23,42,0.35)]",
         pending && "opacity-60 pointer-events-none",
       )}
-      style={{ backgroundColor: theme.columnColor }}
+      style={{ backgroundColor: tint(theme.accent), color: theme.accent }}
     >
       <div className="w-9 flex self-stretch py-1">{grip}</div>
-      <div className="flex-1 min-w-0 flex justify-center py-1.5">
-        <HeaderField value={item.activity} placeholder="Nome do bloco" onSave={onRename} />
+      <div className="flex-1 min-w-0 flex py-1.5">
+        <HeaderField onLight value={item.activity} placeholder="Nome do bloco" onSave={onRename} />
       </div>
       <div className="w-9 flex justify-center">
-        <RowMenu light kind="bloco" pending={pending} accent={theme.accent} onAddBelow={onAddBelow} onDelete={onDelete} />
+        <RowMenu kind="bloco" pending={pending} accent={theme.accent} onAddBelow={onAddBelow} onDelete={onDelete} />
       </div>
     </div>
   )
 }
 
 /** Alça de arrastar: segurar por um instante solta a linha. */
-function DragHandle({ active, accent, label, light, ...props }: { active: boolean; accent: string; label: string; light?: boolean } & React.ComponentProps<"button">) {
+function DragHandle({ active, accent, label, ...props }: { active: boolean; accent: string; label: string } & React.ComponentProps<"button">) {
   return (
     <button
       type="button"
       {...props}
       className={cn(
         "w-7 shrink-0 self-stretch grid place-items-center rounded-md select-none [-webkit-touch-callout:none] transition-colors duration-150 disabled:opacity-30",
-        light && "text-white/80 cursor-grab hover:bg-white/15 active:bg-white/25",
-        active ? "text-white cursor-grabbing" : !light && "text-gray-500/70 cursor-grab hover:bg-white/50 active:bg-white/70 active:text-gray-700",
+        active ? "text-white cursor-grabbing" : "text-muted-foreground/60 cursor-grab hover:bg-black/5 active:bg-black/5 active:text-foreground",
       )}
       style={active ? { backgroundColor: accent } : undefined}
       aria-label={`Segure e arraste para mudar a ordem${label ? `: ${label}` : ""}`}
@@ -863,7 +869,7 @@ function ItemRow({
   const status = item.status ?? "aguardando"
   const running = tracking && status === "em_andamento"
   const finished = tracking && status === "finalizado"
-  const timeCell = <EditableCell value={item.time} onSave={(v) => onSave("time", v)} placeholder="Horário" type="time" disabled={pending} />
+  const timeCell = <EditableCell value={item.time} onSave={(v) => onSave("time", v)} placeholder="Horário" type="time" disabled={pending} className="font-medium" />
   const durationCell = <EditableCell value={item.duration} onSave={(v) => onSave("duration", v)} placeholder="Tempo" type="duration" disabled={pending} />
 
   return (
@@ -871,21 +877,20 @@ function ItemRow({
       data-row
       data-dragging={dragging || undefined}
       className={cn(
-        "flex flex-col px-2 py-1.5 border-b relative group bg-[var(--row-bg)]",
+        "flex flex-col px-2 py-1.5 border-b border-border relative group",
+        striped ? "bg-stripe" : "bg-card",
         // Solta: levanta da lista, com sombra e contorno na cor da seção.
         dragging && "z-30 rounded-lg border-transparent shadow-[0_12px_28px_rgba(15,23,42,0.35)] ring-2",
         layout.row,
         tracking && "transition-colors duration-300 [&>*]:transition-opacity [&>*]:duration-300",
-        // Acontecendo agora: linha "acesa", com contorno e brilho.
-        running && "z-10 bg-[#bdeccb] ring-2 ring-inset shadow-[0_0_18px_rgba(22,163,74,0.45)]",
+        // Acontecendo agora: linha "acesa", com fundo verde e contorno.
+        running && "z-10 bg-[#e3f5e9] ring-2 ring-inset",
         // Já passou: linha apagada, que só volta a ficar nítida para editar.
-        finished && "bg-[#e6e6ea] [--fade:0.45] [&>*]:opacity-[var(--fade)] xl:hover:[--fade:1] has-[input]:[--fade:1] has-[textarea]:[--fade:1]",
+        finished && "bg-[#e9e8e5] [--fade:0.45] [&>*]:opacity-[var(--fade)] xl:hover:[--fade:1] has-[input]:[--fade:1] has-[textarea]:[--fade:1]",
         carried && "z-30 shadow-[0_12px_28px_rgba(15,23,42,0.35)]",
         pending && "opacity-60",
       )}
       style={{
-        "--row-bg": striped ? theme.rowColors[0] : theme.rowColors[1],
-        borderColor: theme.borderColor,
         "--tw-ring-color": running ? "#16a34a" : theme.accent,
       } as React.CSSProperties}
     >
@@ -902,8 +907,8 @@ function ItemRow({
       <div className={cn(layout.narrow, "items-start gap-1.5")}>
         {grip && <div className="-ml-1.5 -mr-1 flex self-stretch">{grip}</div>}
         <div className="w-[68px] shrink-0 flex flex-col">
-          <EditableCell variant="plain" value={item.time} onSave={(v) => onSave("time", v)} placeholder="Horário" type="time" disabled={pending} className="font-semibold text-[15px]" />
-          <EditableCell variant="plain" value={item.duration} onSave={(v) => onSave("duration", v)} placeholder="Tempo" type="duration" disabled={pending} className="text-xs text-gray-600" />
+          <EditableCell variant="plain" value={item.time} onSave={(v) => onSave("time", v)} placeholder="Horário" type="time" disabled={pending} className="font-medium text-[15px] tabular-nums" />
+          <EditableCell variant="plain" value={item.duration} onSave={(v) => onSave("duration", v)} placeholder="Tempo" type="duration" disabled={pending} className="text-xs text-muted-foreground" />
         </div>
         <div className="flex-1 min-w-0 flex flex-col">
           {running && (
@@ -911,7 +916,7 @@ function ItemRow({
               <span className="h-2 w-2 rounded-full bg-green-600 motion-safe:animate-pulse" /> {STATUS_LABELS.em_andamento}
             </span>
           )}
-          <EditableCell variant="plain" value={item.activity} onSave={(v) => onSave("activity", v)} placeholder="Atividade" disabled={pending} className={cn("font-medium text-sm leading-snug", running && "font-bold text-base leading-snug")} />
+          <EditableCell variant="plain" value={item.activity} onSave={(v) => onSave("activity", v)} placeholder="Atividade" disabled={pending} className={cn("font-medium text-sm leading-snug", running && "font-semibold text-base leading-snug")} />
           <EditableCell
             variant="plain"
             value={item.responsible}
@@ -919,7 +924,7 @@ function ItemRow({
             placeholder="Preencher responsável"
             icon={<User className="h-3 w-3 shrink-0 opacity-60" />}
             disabled={pending}
-            className="text-[13px] text-gray-700"
+            className="text-[13px] text-muted-foreground"
             accent={theme.accent}
           />
           {tracking && (
@@ -931,7 +936,7 @@ function ItemRow({
               placeholder="Detalhes"
               icon={<FileText className="h-3 w-3 shrink-0 opacity-60 self-start mt-1" />}
               disabled={pending}
-              className="text-[13px] text-gray-700"
+              className="text-[13px] text-muted-foreground"
             />
           )}
         </div>
@@ -946,11 +951,11 @@ function ItemRow({
           <StatusControl status={status} disabled={pending} onChange={onStatus} activity={item.activity} />
         </div>
       )}
-      <div className={cn(layout.wide, tracking ? "px-1" : "px-2", "py-1 items-center")}>{timeCell}</div>
-      <div className={cn(layout.wide, tracking ? "px-1" : "px-2", "py-1 items-center")}>{durationCell}</div>
+      <div className={cn(layout.wide, "px-2 py-1 items-center")}>{timeCell}</div>
+      <div className={cn(layout.wide, "px-2 py-1 items-center")}>{durationCell}</div>
 
       <div className={cn(layout.wide, "px-2 py-1 items-center min-w-0")}>
-        <EditableCell value={item.activity} onSave={(v) => onSave("activity", v)} placeholder="Atividade" disabled={pending} />
+        <EditableCell value={item.activity} onSave={(v) => onSave("activity", v)} placeholder="Atividade" disabled={pending} className={cn("font-medium", running && "font-semibold")} />
       </div>
 
       <div className={cn(layout.wide, "px-2 py-1 items-center min-w-0")}>
@@ -958,7 +963,6 @@ function ItemRow({
           value={item.responsible}
           onSave={(v) => onSave("responsible", v)}
           placeholder={centeredResponsible ? "Preencher" : "Responsável"}
-          align={centeredResponsible ? "center" : "left"}
           accent={centeredResponsible ? theme.accent : undefined}
           disabled={pending}
         />
@@ -972,7 +976,7 @@ function ItemRow({
 
       {/* Desktop: excluir */}
       <div className={cn(layout.wide, "items-center justify-center")}>
-        <button type="button" onClick={onDelete} disabled={pending} className="p-1 rounded hover:bg-white/50 text-destructive/70 hover:text-destructive transition-colors md:opacity-0 md:group-hover:opacity-100 focus:opacity-100" title="Excluir linha" aria-label="Excluir linha">
+        <button type="button" onClick={onDelete} disabled={pending} className="p-1 rounded hover:bg-black/5 text-muted-foreground hover:text-destructive transition-colors md:opacity-0 md:group-hover:opacity-100 focus:opacity-100" title="Excluir linha" aria-label="Excluir linha">
           <Trash2 className="h-4 w-4" />
         </button>
       </div>
@@ -1005,14 +1009,14 @@ function StatusControl({
   highlight?: boolean
   accent?: string
 }) {
-  const cls = "h-8 px-2.5 rounded-full border text-xs font-semibold whitespace-nowrap inline-flex items-center gap-1.5 transition-colors disabled:opacity-50"
-  const round = "mt-1 h-10 w-10 rounded-full border-2 grid place-items-center transition active:scale-95 disabled:opacity-50"
+  const cls = "h-8 px-3 rounded-full border text-xs font-medium whitespace-nowrap inline-flex items-center gap-1.5 transition-colors disabled:opacity-50"
+  const round = "mt-1 h-10 w-10 rounded-full border-2 grid place-items-center transition-[background-color,color,transform] active:scale-95 disabled:opacity-50"
   const suffix = activity ? `: ${activity}` : ""
 
   if (status === "aguardando") {
     return (
       <button type="button" disabled={disabled} onClick={() => onChange("em_andamento")} title="Iniciar" aria-label={`${STATUS_LABELS.aguardando}. Iniciar${suffix}`}
-        className={compact ? cn(round, "bg-white/60") : cn(cls, "border-gray-400/60 bg-white/70 text-gray-700 hover:bg-white active:bg-white")}
+        className={compact ? cn(round, "bg-card") : cn(cls, "border-input bg-card text-foreground hover:bg-muted active:bg-muted")}
         style={compact ? { borderColor: accent, color: highlight ? "#fff" : accent, ...(highlight && { backgroundColor: accent }) } : undefined}
       >
         <Play className={cn("fill-current", compact ? "h-4 w-4 translate-x-px" : "h-3 w-3")} /> {!compact && STATUS_LABELS.aguardando}
@@ -1060,8 +1064,7 @@ function AddBelowButton({ disabled, accent, onAddBelow, onAddBlock }: { disabled
       type="button"
       onClick={onAddBlock ? undefined : onAddBelow}
       disabled={disabled}
-      className="p-1 rounded hover:bg-white/50 transition-colors"
-      style={{ color: accent }}
+      className="p-1 rounded text-muted-foreground hover:bg-black/5 hover:text-foreground transition-colors"
       title={onAddBlock ? "Adicionar abaixo" : "Adicionar linha abaixo"}
       aria-label={onAddBlock ? "Adicionar abaixo" : "Adicionar linha abaixo"}
     >
@@ -1102,7 +1105,6 @@ function RowMenu({
   onAddBlock,
   onDelete,
   kind = "linha",
-  light,
 }: {
   pending: boolean
   accent: string
@@ -1110,12 +1112,11 @@ function RowMenu({
   onAddBlock?: () => void
   onDelete: () => void
   kind?: "linha" | "bloco"
-  light?: boolean
 }) {
   return (
     <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild>
-        <button type="button" disabled={pending} className={cn("h-9 w-9 shrink-0 grid place-items-center rounded-md disabled:opacity-30", light ? "text-white hover:bg-white/15 active:bg-white/25" : "-mr-1 text-gray-600 active:bg-white/60")} aria-label={`Ações ${kind === "bloco" ? "do bloco" : "da linha"}`}>
+        <button type="button" disabled={pending} className={cn("h-9 w-9 shrink-0 grid place-items-center rounded-md text-muted-foreground hover:bg-black/5 active:bg-black/5 disabled:opacity-30", kind === "linha" && "-mr-1")} aria-label={`Ações ${kind === "bloco" ? "do bloco" : "da linha"}`}>
           <MoreVertical className="h-[18px] w-[18px]" />
         </button>
       </DropdownMenuTrigger>
@@ -1158,7 +1159,7 @@ function EspeciaisTab() {
     setSelectedId("")
     await mutateList()
     notifyChange("programs", program.id)
-    toast.success("Programa excluído!")
+    toast.success("Programa excluído")
   }
 
   if (error) return <ErrorState />
@@ -1176,10 +1177,10 @@ function EspeciaisTab() {
             }}
             className={cn(
               "px-3 py-1.5 rounded-lg border text-sm font-medium transition-colors",
-              selectedId === p.id && !creating ? "bg-primary text-primary-foreground border-primary" : "border-border hover:bg-muted text-foreground",
+              selectedId === p.id && !creating ? "bg-primary/10 text-primary border-primary/30" : "bg-card border-border hover:bg-muted text-foreground",
             )}
           >
-            {p.title} - {formatDate(p.program_date)}
+            {p.title} · {formatDate(p.program_date)}
           </button>
         ))}
         <Button size="sm" variant={creating ? "default" : "outline"} onClick={() => setCreating(true)} className="gap-1.5">
@@ -1256,7 +1257,7 @@ function CreateSpecialProgram({ config, onCancel, onCreated }: { config: TabConf
       })
       if (!res.ok) throw new Error((await res.json().catch(() => null))?.userMessage)
       const data = await res.json()
-      toast.success("Programa criado!")
+      toast.success("Programa criado")
       onCreated(data.id)
     } catch (err) {
       toast.error((err as Error).message || "Erro ao criar programa")
@@ -1265,7 +1266,7 @@ function CreateSpecialProgram({ config, onCancel, onCreated }: { config: TabConf
   }
 
   const styles = blockStyles(items)
-  const inputCls = "w-full text-xs md:text-sm py-1.5 px-2 rounded border border-dashed border-gray-300 bg-white/40 text-left outline-none focus:ring-1 focus:ring-purple-400 text-gray-800"
+  const inputCls = "w-full text-xs md:text-sm py-1.5 px-2 rounded-md border border-input bg-card text-left outline-none focus:ring-2 focus:ring-ring/40 text-foreground placeholder:text-muted-foreground"
 
   return (
     <div className="flex flex-col gap-3">
@@ -1285,12 +1286,11 @@ function CreateSpecialProgram({ config, onCancel, onCreated }: { config: TabConf
       </div>
 
       <div className="w-full rounded-lg border border-border shadow-sm bg-card overflow-hidden">
-        <div className="w-full px-3 py-3 text-center text-sm md:text-base font-bold uppercase tracking-wide text-white" style={{ backgroundColor: config.headerColor }}>
-          {title || "Programa especial"}
-          {date ? ` - ${formatDate(date)}` : ""}
-          {leader ? ` - ${leader}` : ""}
+        <div className="w-full px-3 py-4 text-center text-white" style={{ backgroundColor: config.headerColor }}>
+          <p className="font-serif text-xl md:text-2xl font-semibold leading-8">{title || "Programa especial"}</p>
+          {(date || leader) && <p className="mt-1 text-sm">{[date && formatDate(date), leader].filter(Boolean).join(" · ")}</p>}
         </div>
-        <ColumnHeader columns={["Horário", "Tempo", "Atividade", "Responsável", "Detalhes"]} grid={GRID_CREATE} theme={theme} />
+        <ColumnHeader columns={["Horário", "Tempo", "Atividade", "Responsável", "Detalhes"]} grid={GRID_CREATE} />
         {items.map((item, idx) => {
           const { theme, striped } = styles[idx]
           const time = <input type="text" inputMode="numeric" value={item.time} onChange={(e) => change(idx, "time", e.target.value)} onBlur={() => finalize(idx, "time")} placeholder="19:00" className={inputCls} aria-label="Horário" />
@@ -1301,24 +1301,24 @@ function CreateSpecialProgram({ config, onCancel, onCreated }: { config: TabConf
             </div>
           )
           const remove = items.length > 1 && (
-            <button type="button" onClick={() => setItems(items.filter((_, i) => i !== idx))} className="p-1.5 rounded-md text-destructive hover:bg-white/50" aria-label="Excluir linha">
+            <button type="button" onClick={() => setItems(items.filter((_, i) => i !== idx))} className="p-1.5 rounded-md text-muted-foreground hover:bg-muted hover:text-destructive" aria-label="Excluir linha">
               <Trash2 className="h-4 w-4" />
             </button>
           )
           if (isBlock(item)) {
             return (
-              <div key={idx} className="flex items-center gap-2 px-3 py-1.5" style={{ backgroundColor: theme.columnColor }}>
-                <input type="text" value={item.activity} onChange={(e) => change(idx, "activity", e.target.value)} placeholder="Nome do bloco" aria-label="Nome do bloco" className="flex-1 min-w-0 text-sm font-bold uppercase text-center text-white placeholder:text-white/60 py-1.5 px-2 rounded border border-dashed border-white/50 bg-white/10 outline-none focus:ring-1 focus:ring-white" />
-                <button type="button" onClick={() => setItems(items.filter((_, i) => i !== idx))} className="p-1.5 rounded-md text-white hover:bg-white/15" aria-label="Excluir bloco">
+              <div key={idx} className="flex items-center gap-2 px-3 py-1.5 border-b border-border" style={{ backgroundColor: tint(theme.accent), color: theme.accent }}>
+                <input type="text" value={item.activity} onChange={(e) => change(idx, "activity", e.target.value)} placeholder="Nome do bloco" aria-label="Nome do bloco" className="flex-1 min-w-0 font-serif text-base font-semibold py-1 px-2 rounded-md border border-input bg-card outline-none focus:ring-2 focus:ring-ring/40 placeholder:text-muted-foreground" />
+                <button type="button" onClick={() => setItems(items.filter((_, i) => i !== idx))} className="p-1.5 rounded-md text-muted-foreground hover:bg-card hover:text-destructive" aria-label="Excluir bloco">
                   <Trash2 className="h-4 w-4" />
                 </button>
               </div>
             )
           }
           return (
-            <div key={idx} className={cn("flex flex-col gap-2 p-3 border-b", GRID_CREATE)} style={{ backgroundColor: theme.rowColors[striped ? 0 : 1], borderColor: theme.borderColor }}>
+            <div key={idx} className={cn("flex flex-col gap-2 p-3 border-b border-border", striped && "bg-stripe", GRID_CREATE)}>
               <div className="hidden lg:flex items-center justify-center">
-                <button type="button" onClick={() => addBelow(idx)} className="p-1 rounded hover:bg-white/50" style={{ color: theme.accent }} aria-label="Adicionar linha abaixo">
+                <button type="button" onClick={() => addBelow(idx)} className="p-1 rounded text-muted-foreground hover:bg-black/5" aria-label="Adicionar linha abaixo">
                   <Plus className="h-4 w-4" />
                 </button>
               </div>
@@ -1328,7 +1328,7 @@ function CreateSpecialProgram({ config, onCancel, onCreated }: { config: TabConf
                   <div className="w-20">{duration}</div>
                 </div>
                 <div className="flex gap-1">
-                  <button type="button" onClick={() => addBelow(idx)} className="p-1.5 rounded-md bg-white/50" style={{ color: theme.accent }} aria-label="Adicionar linha abaixo">
+                  <button type="button" onClick={() => addBelow(idx)} className="p-1.5 rounded-md text-muted-foreground hover:bg-muted" aria-label="Adicionar linha abaixo">
                     <Plus className="h-4 w-4" />
                   </button>
                   {remove}
@@ -1355,7 +1355,7 @@ function CreateSpecialProgram({ config, onCancel, onCreated }: { config: TabConf
       <div className="flex gap-2">
         <Button onClick={handleCreate} disabled={saving}>
           {saving && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
-          Salvar Programa
+          Salvar programa
         </Button>
         <Button variant="outline" onClick={onCancel}>
           Cancelar
@@ -1373,7 +1373,7 @@ function LoadingState() {
   return (
     <div className="text-center py-12 text-muted-foreground">
       <Loader2 className="h-8 w-8 mx-auto mb-3 animate-spin opacity-40" />
-      <p>Carregando programa...</p>
+      <p>Carregando programa</p>
     </div>
   )
 }
@@ -1396,7 +1396,7 @@ function ProgramSelector({ programs, selectedId, onSelect }: { programs: Program
           onClick={() => onSelect(p.id)}
           className={cn(
             "px-3 py-1.5 rounded-lg border text-sm font-medium transition-colors",
-            selectedId === p.id ? "bg-primary text-primary-foreground border-primary" : "border-border hover:bg-muted text-foreground",
+            selectedId === p.id ? "bg-primary/10 text-primary border-primary/30" : "bg-card border-border hover:bg-muted text-foreground",
           )}
         >
           {formatDate(p.program_date)}
@@ -1406,18 +1406,20 @@ function ProgramSelector({ programs, selectedId, onSelect }: { programs: Program
   )
 }
 
-/** Campo editável do cabeçalho colorido (título, data, dirigente). */
+/** Campo editável dos títulos. `onLight`: sobre fundo claro (blocos); senão, sobre o cabeçalho colorido. */
 function HeaderField({
   value,
   display,
   placeholder,
   type = "text",
+  onLight,
   onSave,
 }: {
   value: string
   display?: string
   placeholder: string
   type?: "text" | "date"
+  onLight?: boolean
   onSave: (value: string) => Promise<boolean>
 }) {
   const [editing, setEditing] = useState(false)
@@ -1443,9 +1445,9 @@ function HeaderField({
 
   if (!editing) {
     return (
-      <button type="button" onClick={() => setEditing(true)} className="inline-flex items-center gap-1 px-2 py-0.5 rounded hover:bg-white/15 transition-colors border border-dashed border-white/40">
+      <button type="button" onClick={() => setEditing(true)} className={cn("inline-flex items-center gap-2 px-2 py-0.5 rounded-md text-left transition-colors", onLight ? "hover:bg-card" : "hover:bg-white/15")}>
         <span>{display || value || placeholder}</span>
-        <Pencil className="h-3 w-3 opacity-70" />
+        <Pencil className="h-3 w-3 shrink-0 opacity-60" />
       </button>
     )
   }
@@ -1464,10 +1466,10 @@ function HeaderField({
           }
         }}
         placeholder={placeholder}
-        className={cn("h-7 text-sm px-2 rounded border border-white/40 bg-white/15 text-white placeholder:text-white/50 outline-none normal-case", type === "text" && "w-44 md:w-56")}
+        className={cn("h-8 font-sans text-sm font-normal px-2 rounded-md border outline-none", onLight ? "border-input bg-card text-foreground placeholder:text-muted-foreground" : "border-white/40 bg-white/15 text-white placeholder:text-white/60", type === "text" && "w-44 md:w-56")}
         autoFocus
       />
-      <button type="button" onClick={save} className="p-1 rounded hover:bg-white/20" disabled={saving} aria-label="Salvar">
+      <button type="button" onClick={save} className={cn("p-1 rounded-md", onLight ? "hover:bg-card" : "hover:bg-white/20")} disabled={saving} aria-label="Salvar">
         {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
       </button>
     </span>
@@ -1534,7 +1536,6 @@ function EditableCell({
   }
 
   const alignCls = align === "center" ? "text-center justify-center" : "text-left justify-start"
-  const borderStyle = accent ? { borderColor: `${accent}66` } : undefined
 
   if (!editing && variant === "plain") {
     const displayValue = type === "duration" ? formatDurationInput(value) : value
@@ -1543,7 +1544,7 @@ function EditableCell({
         type="button"
         onClick={startEditing}
         disabled={disabled}
-        className={cn("w-full text-left rounded px-1.5 py-1 min-h-[28px] flex items-center gap-1.5 text-[#1f2937] active:bg-white/70 disabled:cursor-wait", className)}
+        className={cn("w-full text-left rounded px-1.5 py-1 min-h-[28px] flex items-center gap-1.5 text-foreground active:bg-black/5 disabled:cursor-wait", className)}
       >
         {displayValue ? (
           <>
@@ -1551,8 +1552,7 @@ function EditableCell({
             <span className={cn("break-words min-w-0", multiline && "whitespace-pre-line", type === "duration" && "whitespace-nowrap")}>{displayValue}</span>
           </>
         ) : (
-          <span className="italic flex items-center gap-1 opacity-70" style={accent ? { color: accent } : { color: "#9ca3af" }}>
-            <Pencil className="h-3 w-3 shrink-0" />
+          <span className="font-normal text-muted-foreground" style={accent ? { color: accent } : undefined}>
             {placeholder}
           </span>
         )}
@@ -1567,19 +1567,15 @@ function EditableCell({
         type="button"
         onClick={startEditing}
         disabled={disabled}
-        className={cn("w-full text-xs md:text-sm py-1.5 px-2 rounded border border-dashed border-gray-300 hover:bg-white/60 transition-all min-h-[34px] flex items-center gap-1 bg-white/40 text-[#2d3748] disabled:cursor-wait", alignCls)}
-        style={borderStyle}
+        className={cn("group/cell relative w-full text-sm py-1.5 px-2 rounded-md border border-transparent hover:border-input hover:bg-card transition-colors min-h-9 flex items-center gap-1 text-foreground disabled:cursor-wait", type && "tabular-nums", className, alignCls)}
       >
         {displayValue ? (
           <span className="flex items-center gap-1 min-w-0">
             <span className={cn("break-words min-w-0", multiline && "whitespace-pre-line", type === "duration" && "whitespace-nowrap")}>{displayValue}</span>
-            <Pencil className="h-3 w-3 opacity-40 shrink-0" />
+            <Pencil className="absolute right-2 top-1/2 h-3 w-3 -translate-y-1/2 opacity-0 transition-opacity group-hover/cell:opacity-50 group-focus-visible/cell:opacity-50" />
           </span>
         ) : (
-          <span className="text-gray-400 italic flex items-center gap-1">
-            <Pencil className="h-3 w-3" />
-            {placeholder}
-          </span>
+          <span className="text-muted-foreground">{placeholder}</span>
         )}
       </button>
     )
@@ -1596,7 +1592,7 @@ function EditableCell({
           if (e.key === "Escape") finish(false)
         }}
         placeholder={placeholder}
-        className="w-full text-xs md:text-sm py-1.5 px-2 rounded border border-gray-400 bg-white outline-none focus:ring-1 focus:ring-blue-400 text-gray-800 resize-y [field-sizing:content] min-h-[4.5rem]"
+        className="w-full text-xs md:text-sm py-1.5 px-2 rounded-md border border-input bg-card outline-none focus:ring-2 focus:ring-ring/40 text-foreground resize-y [field-sizing:content] min-h-[4.5rem]"
         autoFocus
       />
     )
@@ -1619,7 +1615,7 @@ function EditableCell({
       }}
       placeholder={type === "duration" ? "0" : placeholder}
       className={cn(
-        "w-full text-xs md:text-sm py-1.5 px-2 rounded border border-gray-400 bg-white outline-none focus:ring-1 focus:ring-blue-400 text-gray-800",
+        "w-full text-xs md:text-sm py-1.5 px-2 rounded-md border border-input bg-card outline-none focus:ring-2 focus:ring-ring/40 text-foreground",
         align === "center" ? "text-center" : "text-left",
         type === "duration" && (variant === "plain" ? "pr-8 px-1.5" : "pr-9"),
         variant === "plain" && "px-1.5 py-1",
