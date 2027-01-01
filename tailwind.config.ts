@@ -14,6 +14,7 @@ const config: Config = {
         serif: ['var(--font-serif)', 'Georgia', 'serif'],
       },
       colors: {
+        stripe: 'hsl(var(--stripe))',
         background: 'hsl(var(--background))',
         foreground: 'hsl(var(--foreground))',
         card: {

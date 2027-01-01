@@ -43,6 +43,7 @@ const COL_DETAILS = 285
 const TEXT_COLOR = "#20242c"
 const MUTED_COLOR = "#646973"
 const LINE_COLOR = "#e5e3e0"
+const STRIPE_COLOR = "#f4f4f2"
 
 function fontFamily() {
   const family = typeof document !== "undefined" ? getComputedStyle(document.body).fontFamily : ""
@@ -234,7 +235,11 @@ export async function renderProgramImage(opts: ExportOptions): Promise<Blob> {
       y += BAND_H
     }
 
-    rows.forEach((row) => {
+    rows.forEach((row, index) => {
+      if (index % 2 === 1) {
+        ctx.fillStyle = STRIPE_COLOR
+        ctx.fillRect(0, y, WIDTH, row.height)
+      }
       ctx.fillStyle = LINE_COLOR
       ctx.fillRect(0, y + row.height - 1, WIDTH, 1)
 

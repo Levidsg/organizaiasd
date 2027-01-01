@@ -52,7 +52,7 @@ const fetcher = async (url: string) => {
    Configuração visual de cada aba
    ══════════════════════════════════ */
 
-/** A cor fica só no título do programa, das seções e dos blocos; as linhas são brancas. */
+/** A cor fica só no título do programa, das seções e dos blocos; as linhas alternam branco e cinza claro. */
 interface SectionTheme {
   accent: string
 }
@@ -184,11 +184,13 @@ const BLOCK_THEMES: SectionTheme[] = [
   { accent: "#286b70" },
 ]
 
-/** Cor de cada linha, conforme o bloco em que ela está. */
+/** Cor e listra de cada linha, conforme o bloco em que ela está. */
 function blockStyles(items: ProgramItem[]) {
   return blockGroups(items).flatMap((group, g) => {
     const theme = BLOCK_THEMES[g % BLOCK_THEMES.length]
-    return group.map(() => ({ theme, group: g }))
+    // A primeira linha de cada bloco é sempre branca.
+    const offset = isBlock(items[group[0]]) ? 1 : 0
+    return group.map((_, i) => ({ theme, group: g, striped: (i - offset) % 2 === 1 }))
   })
 }
 
@@ -534,7 +536,7 @@ function ProgramEditor({
         </p>
         <div className="flex gap-2 sm:items-center">
           {/* Celular: WhatsApp é a ação principal; o resto fica ao lado e no menu. */}
-          <Button onClick={handleShare} disabled={sharing} size="sm" className="h-10 flex-1 gap-2 md:hidden">
+          <Button onClick={handleShare} disabled={sharing} size="sm" className="h-10 flex-1 gap-2 bg-[#128040] text-white hover:bg-[#0f6e37] md:hidden">
             {sharing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Share2 className="h-4 w-4" />}
             Enviar no WhatsApp
           </Button>
@@ -585,7 +587,7 @@ function ProgramEditor({
                   placeholder="Data"
                   onSave={(v) => (v ? editor.saveHeader({ program_date: v }, "Data salva") : Promise.resolve(false))}
                 />
-                <span aria-hidden className="opacity-60">·</span>
+                <span aria-hidden className="hidden opacity-60 sm:inline">·</span>
               </>
             )}
             <HeaderField value={program.leader || ""} placeholder={config.leaderPlaceholder} onSave={(v) => editor.saveHeader({ leader: v }, "Dirigente salvo")} />
@@ -749,6 +751,7 @@ function SectionRows({
             key={key}
             item={item}
             theme={rowTheme}
+            striped={styles?.[i].striped ?? i % 2 === 1}
             tracking={tracking}
             isNext={i === nextAt}
             centeredResponsible={centeredResponsible}
@@ -817,7 +820,7 @@ function DragHandle({ active, accent, label, ...props }: { active: boolean; acce
       {...props}
       className={cn(
         "w-7 shrink-0 self-stretch grid place-items-center rounded-md select-none [-webkit-touch-callout:none] transition-colors duration-150 disabled:opacity-30",
-        active ? "text-white cursor-grabbing" : "text-muted-foreground/60 cursor-grab hover:bg-muted active:bg-muted active:text-foreground",
+        active ? "text-white cursor-grabbing" : "text-muted-foreground/60 cursor-grab hover:bg-black/5 active:bg-black/5 active:text-foreground",
       )}
       style={active ? { backgroundColor: accent } : undefined}
       aria-label={`Segure e arraste para mudar a ordem${label ? `: ${label}` : ""}`}
@@ -831,6 +834,7 @@ function DragHandle({ active, accent, label, ...props }: { active: boolean; acce
 function ItemRow({
   item,
   theme,
+  striped,
   tracking,
   isNext,
   centeredResponsible,
@@ -845,6 +849,7 @@ function ItemRow({
 }: {
   item: ProgramItem
   theme: SectionTheme
+  striped: boolean
   tracking: boolean
   isNext: boolean
   centeredResponsible: boolean
@@ -872,7 +877,8 @@ function ItemRow({
       data-row
       data-dragging={dragging || undefined}
       className={cn(
-        "flex flex-col px-2 py-1.5 border-b border-border relative group bg-card",
+        "flex flex-col px-2 py-1.5 border-b border-border relative group",
+        striped ? "bg-stripe" : "bg-card",
         // Solta: levanta da lista, com sombra e contorno na cor da seção.
         dragging && "z-30 rounded-lg border-transparent shadow-[0_12px_28px_rgba(15,23,42,0.35)] ring-2",
         layout.row,
@@ -880,7 +886,7 @@ function ItemRow({
         // Acontecendo agora: linha "acesa", com fundo verde e contorno.
         running && "z-10 bg-[#e3f5e9] ring-2 ring-inset",
         // Já passou: linha apagada, que só volta a ficar nítida para editar.
-        finished && "bg-muted [--fade:0.45] [&>*]:opacity-[var(--fade)] xl:hover:[--fade:1] has-[input]:[--fade:1] has-[textarea]:[--fade:1]",
+        finished && "bg-[#e9e8e5] [--fade:0.45] [&>*]:opacity-[var(--fade)] xl:hover:[--fade:1] has-[input]:[--fade:1] has-[textarea]:[--fade:1]",
         carried && "z-30 shadow-[0_12px_28px_rgba(15,23,42,0.35)]",
         pending && "opacity-60",
       )}
@@ -970,7 +976,7 @@ function ItemRow({
 
       {/* Desktop: excluir */}
       <div className={cn(layout.wide, "items-center justify-center")}>
-        <button type="button" onClick={onDelete} disabled={pending} className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-destructive transition-colors md:opacity-0 md:group-hover:opacity-100 focus:opacity-100" title="Excluir linha" aria-label="Excluir linha">
+        <button type="button" onClick={onDelete} disabled={pending} className="p-1 rounded hover:bg-black/5 text-muted-foreground hover:text-destructive transition-colors md:opacity-0 md:group-hover:opacity-100 focus:opacity-100" title="Excluir linha" aria-label="Excluir linha">
           <Trash2 className="h-4 w-4" />
         </button>
       </div>
@@ -1058,7 +1064,7 @@ function AddBelowButton({ disabled, accent, onAddBelow, onAddBlock }: { disabled
       type="button"
       onClick={onAddBlock ? undefined : onAddBelow}
       disabled={disabled}
-      className="p-1 rounded text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+      className="p-1 rounded text-muted-foreground hover:bg-black/5 hover:text-foreground transition-colors"
       title={onAddBlock ? "Adicionar abaixo" : "Adicionar linha abaixo"}
       aria-label={onAddBlock ? "Adicionar abaixo" : "Adicionar linha abaixo"}
     >
@@ -1110,7 +1116,7 @@ function RowMenu({
   return (
     <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild>
-        <button type="button" disabled={pending} className={cn("h-9 w-9 shrink-0 grid place-items-center rounded-md text-muted-foreground hover:bg-muted active:bg-muted disabled:opacity-30", kind === "linha" && "-mr-1")} aria-label={`Ações ${kind === "bloco" ? "do bloco" : "da linha"}`}>
+        <button type="button" disabled={pending} className={cn("h-9 w-9 shrink-0 grid place-items-center rounded-md text-muted-foreground hover:bg-black/5 active:bg-black/5 disabled:opacity-30", kind === "linha" && "-mr-1")} aria-label={`Ações ${kind === "bloco" ? "do bloco" : "da linha"}`}>
           <MoreVertical className="h-[18px] w-[18px]" />
         </button>
       </DropdownMenuTrigger>
@@ -1286,7 +1292,7 @@ function CreateSpecialProgram({ config, onCancel, onCreated }: { config: TabConf
         </div>
         <ColumnHeader columns={["Horário", "Tempo", "Atividade", "Responsável", "Detalhes"]} grid={GRID_CREATE} />
         {items.map((item, idx) => {
-          const { theme } = styles[idx]
+          const { theme, striped } = styles[idx]
           const time = <input type="text" inputMode="numeric" value={item.time} onChange={(e) => change(idx, "time", e.target.value)} onBlur={() => finalize(idx, "time")} placeholder="19:00" className={inputCls} aria-label="Horário" />
           const duration = (
             <div className="relative w-full">
@@ -1310,9 +1316,9 @@ function CreateSpecialProgram({ config, onCancel, onCreated }: { config: TabConf
             )
           }
           return (
-            <div key={idx} className={cn("flex flex-col gap-2 p-3 border-b border-border", GRID_CREATE)}>
+            <div key={idx} className={cn("flex flex-col gap-2 p-3 border-b border-border", striped && "bg-stripe", GRID_CREATE)}>
               <div className="hidden lg:flex items-center justify-center">
-                <button type="button" onClick={() => addBelow(idx)} className="p-1 rounded text-muted-foreground hover:bg-muted" aria-label="Adicionar linha abaixo">
+                <button type="button" onClick={() => addBelow(idx)} className="p-1 rounded text-muted-foreground hover:bg-black/5" aria-label="Adicionar linha abaixo">
                   <Plus className="h-4 w-4" />
                 </button>
               </div>
@@ -1538,7 +1544,7 @@ function EditableCell({
         type="button"
         onClick={startEditing}
         disabled={disabled}
-        className={cn("w-full text-left rounded px-1.5 py-1 min-h-[28px] flex items-center gap-1.5 text-foreground active:bg-muted disabled:cursor-wait", className)}
+        className={cn("w-full text-left rounded px-1.5 py-1 min-h-[28px] flex items-center gap-1.5 text-foreground active:bg-black/5 disabled:cursor-wait", className)}
       >
         {displayValue ? (
           <>
@@ -1561,7 +1567,7 @@ function EditableCell({
         type="button"
         onClick={startEditing}
         disabled={disabled}
-        className={cn("group/cell relative w-full text-sm py-1.5 px-2 rounded-md border border-transparent hover:border-input hover:bg-background transition-colors min-h-9 flex items-center gap-1 text-foreground disabled:cursor-wait", type && "tabular-nums", className, alignCls)}
+        className={cn("group/cell relative w-full text-sm py-1.5 px-2 rounded-md border border-transparent hover:border-input hover:bg-card transition-colors min-h-9 flex items-center gap-1 text-foreground disabled:cursor-wait", type && "tabular-nums", className, alignCls)}
       >
         {displayValue ? (
           <span className="flex items-center gap-1 min-w-0">
