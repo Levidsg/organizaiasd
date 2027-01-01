@@ -50,6 +50,7 @@ em todos os aparelhos e os avisos de comissão chegam como notificação.
 **iPhone** (iOS 16.4 ou mais novo — no iPhone a notificação só funciona com o app instalado)
 1. Abra o site no **Safari**.
 2. Toque em **Compartilhar** e depois em **Adicionar à Tela de Início**.
+   No iOS 27, o Compartilhar fica no menu **≡**, ao lado do endereço, e a opção aparece depois de **Ver Mais**.
 3. Abra o OrganizaIASD pelo ícone na tela de início.
 4. Toque em **Ativar** e depois em **Permitir**.
 
